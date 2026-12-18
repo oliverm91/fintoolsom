@@ -52,9 +52,12 @@ ScheduleGenerator().generate_schedule(date(2024, 1, 15), "2Y", "6M", mf)  # coup
   does not reach them.
 - **Business days.** `add_business_days(t, n)` steps one day at a time, about 1 µs
   per business day: cheap for settlement lags, about 0.3 ms for a year (`n = 250`).
-- **Two day-count families.** `date_counts` classes are used as classes (static
-  methods, passed to `RateConvention`); `time_fractions` are instances, held by
-  swap legs and coupons.
+- **Time fractions.** `Actual360().get_time_fraction(start, end)` accepts dates
+  or aligned lists. `FixedBasis(day_count, base)` adapts existing day counts.
+  The `TF_*` names and `get_day_count_factor` are still available.
+  Use `context=AccrualContext(frequency=2, reference_dates=(a, b, c))` for
+  Actual/Actual ICMA. Supply nominal boundaries covering the accrual, including
+  irregular coupons. The same context carries the termination date for 30E/360 ISDA.
 - `Term` carries its own adjustment convention, so a quote's maturity and its
   schedule can roll differently.
 - Indexes resolve their calendar from their currency's locality
