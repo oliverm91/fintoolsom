@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.special import ndtr, ndtri
 
-from ...dates import ActualDayCountConvention
+from ...rates import CONTINUOUS
 from ...rates import Curve
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ def get_option_log_moneyness(
 
 def _get_option_yf(option: Option, t: date) -> float:
     """Act/365 years from `t` to the option's maturity."""
-    return ActualDayCountConvention.get_time_fraction(t, option.maturity, 365)
+    return CONTINUOUS.get_time_fraction(t, option.maturity)
 
 
 def _option_dfs(
@@ -231,7 +231,7 @@ def get_strike_from_delta(
     """Strike of the option with spot delta `delta` (per unit notional) at
     `maturity`, as of the domestic curve's date; rates continuous Act/365."""
     t = domestic_curve.curve_date
-    yf = ActualDayCountConvention.get_time_fraction(t, maturity, 365)
+    yf = CONTINUOUS.get_time_fraction(t, maturity)
     df_r, df_q = _option_dfs(maturity, t, domestic_curve, foreign_curve)
     r, q = -math.log(df_r) / yf, -math.log(df_q) / yf
 

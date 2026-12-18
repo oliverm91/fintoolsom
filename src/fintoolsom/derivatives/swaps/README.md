@@ -10,6 +10,9 @@ the [derivatives README](../README.md).
 
 ## Building a swap with the builders
 
+For a schedule-dependent fixed rate, pass `context=AccrualContext(...)`
+to `fixed_leg` or `FixedCoupon`. ICMA references must span the accrual dates.
+
 Every builder makes a bullet leg: constant notional, repaid with the final coupon.
 
 | Builder | Leg | Use for |

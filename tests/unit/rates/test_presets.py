@@ -1,4 +1,7 @@
 from datetime import date
+from fintoolsom.derivatives.swaps.coupons import FixedCoupon
+from fintoolsom.fixedIncome import Coupon
+from tests.factories.curve_factory import flat_curve
 import pytest
 from fintoolsom.dates import AccrualContext, Actual360, ActualDayCountConvention
 from fintoolsom.rates import (
@@ -39,3 +42,18 @@ def test_icma_rate_roundtrip():
         US_BOND_YIELD, A, C, context=ctx
     ).rate == pytest.approx(0.06)
     assert Rate.from_wealth_factor(USD_CORPORATE, 1.03, A, date(2024, 3, 1)).rate > 0
+
+
+def test_schedule_context_is_shared_by_curves_and_coupons():
+    ctx = AccrualContext(2, A, B)
+    rate = Rate(US_BOND_YIELD, 0.06)
+    swap = FixedCoupon(100, 0, A, B, B, rate, context=ctx)
+    coupon = Coupon(0, 3, 100, A, B, US_BOND_YIELD, context=ctx)
+    assert swap.flow == pytest.approx(coupon.interest)
+    assert coupon.copy().accrue_rate.rate == pytest.approx(rate.rate)
+    curve = flat_curve(A, 0.04)
+    y = curve.get_zero_rate(B, US_BOND_YIELD, context=ctx)
+    assert y.get_discount_factor(A, B, context=ctx) == pytest.approx(curve.get_df(B))
+    assert curve.get_forward_rate(
+        A, B, US_BOND_YIELD, context=ctx
+    ).rate == pytest.approx(y.rate)

@@ -11,6 +11,11 @@ Chilean bonds, deposits and a generic IRR solver.
 | `Deposit` | Chilean time deposit (single payment): value, DV01 and duration at a given rate. |
 | `get_irr` | IRR (YTM) of dated cash flows by Newton-Raphson, compounded Act/`base`. |
 
+`Deposit.get_value` and `get_dv01` accept a decimal quote or a `Rate`.
+The defaults are linear Act/30 for CLP and Act/360 for UF (CLF) and USD.
+DV01 is the derivative per bp of the quoted rate, monthly for a CLP deposit.
+Duration remains in years. `Coupon` accepts a keyword `context` for schedule-based accruals.
+
 ## CLBond
 
 - `get_accrued_interest`, `get_par_value` and `calculate_tera` (the TERA, used for

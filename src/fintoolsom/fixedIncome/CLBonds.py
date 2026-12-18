@@ -10,8 +10,6 @@ from .. import dates, rates
 from ..dates import ActualDayCountConvention
 from ..rates import (
     CompoundedInterestConvention,
-    ExponentialInterestConvention,
-    LinearInterestConvention,
     PillarCurve,
     Rate,
     RateConvention,
@@ -26,6 +24,7 @@ class Coupon:
     start_date: date
     end_date: date
     accrue_rate_convention: RateConvention
+    context: dates.AccrualContext | None = field(default=None, kw_only=True)
 
     flow: float = field(init=False)
     wf: float = field(init=False)
@@ -38,16 +37,12 @@ class Coupon:
         self.flow = self.amortization + self.interest
         self.residual = float(self.residual)
         self.wf = (self.residual + self.interest) / self.residual
-        tf = self.accrue_rate_convention.day_count_convention.get_time_fraction(
+        self.accrue_rate = Rate.from_wealth_factor(
+            self.accrue_rate_convention,
+            self.wf,
             self.start_date,
             self.end_date,
-            self.accrue_rate_convention.time_fraction_base,
-        )
-        self.accrue_rate = Rate(
-            self.accrue_rate_convention,
-            self.accrue_rate_convention.interest_convention.get_rate_from_wf(
-                self.wf, tf
-            ),
+            context=self.context,
         )
 
     def _validate_inputs(self):
@@ -95,6 +90,7 @@ class Coupon:
             self.start_date,
             self.end_date,
             self.accrue_rate.rate_convention.copy(),
+            context=self.context,
         )
 
     def get_accrued_interest(self, date: date, accrue_rate: Rate = None) -> float:
@@ -102,7 +98,7 @@ class Coupon:
         if date >= self.end_date or date <= self.start_date:
             return 0
         accrued_interest = accrue_rate.get_accrued_interest(
-            self.residual, self.start_date, date
+            self.residual, self.start_date, date, context=self.context
         )
         return accrued_interest
 
@@ -276,12 +272,22 @@ class CLBond:
         accrued_interest = self.coupons.get_accrued_interest(date, rate)
         return accrued_interest
 
+    def get_yield_time_fractions(
+        self, date: date, convention: RateConvention
+    ) -> np.ndarray:
+        """Discount times for the remaining cash flows in the quote convention."""
+        return convention.get_time_fraction(
+            date, self.coupons.get_remaining_end_dates(date)
+        )
+
+    def get_flow_discount_factors(self, date: date, irr: Rate) -> np.ndarray:
+        tf = self.get_yield_time_fractions(date, irr.rate_convention)
+        return irr.rate_convention.compounding.get_df_from_rate(irr.rate, tf)
+
     def get_flows_pv(self, date: date, irr: Rate) -> np.ndarray:
-        remaining_flows = self.coupons.get_remaining_flows(date)
-        remaining_dates = self.coupons.get_remaining_end_dates(date)
-        discount_factors = irr.get_discount_factor(date, remaining_dates)
-        pvs = remaining_flows * discount_factors
-        return pvs
+        return self.coupons.get_remaining_flows(date) * self.get_flow_discount_factors(
+            date, irr
+        )
 
     def get_present_value(self, date: date, irr: Rate) -> float:
         """
@@ -628,26 +634,22 @@ class CLBond:
             dv01 (float): The dv01 of the bond (negative for a long position).
         """
         convention = irr.rate_convention
-        interest = convention.interest_convention
-        interest = interest if isinstance(interest, type) else type(interest)
-        end_dates = self.coupons.get_remaining_end_dates(date)
-        taus = np.asarray(
-            convention.day_count_convention.get_time_fraction(
-                date, end_dates, convention.time_fraction_base
-            ),
-            dtype=float,
+        tf = self.get_yield_time_fractions(date, convention)
+        slope = convention.compounding.get_df_derivative(irr.rate, tf)
+        return (
+            float(self.coupons.get_remaining_flows(date) @ slope)
+            * self.notional
+            / 1_000_000
         )
-        pvs = self.get_flows_pv(date, irr)  # CF · DF, base 100
-        if issubclass(interest, CompoundedInterestConvention):
-            slope = taus * pvs / (1 + irr.rate)
-        elif issubclass(interest, ExponentialInterestConvention):
-            slope = taus * pvs
-        elif issubclass(interest, LinearInterestConvention):
-            slope = taus * pvs / (1 + irr.rate * taus)  # DF = 1 / (1 + y τ)
-        else:
-            raise NotImplementedError(f"DV01 for interest convention {interest}.")
-        dv01 = -float(slope.sum()) / 10_000  # Base 100 DV01
-        return dv01 * self.notional / 100  # Notional adjusted
+
+    def get_convexity(self, date: date, irr: Rate) -> float:
+        """Second derivative of PV with respect to yield, divided by PV."""
+        convention = irr.rate_convention
+        tf = self.get_yield_time_fractions(date, convention)
+        curvature = convention.compounding.get_df_second_derivative(irr.rate, tf)
+        return float(self.coupons.get_remaining_flows(date) @ curvature) / float(
+            self.get_present_value(date, irr)
+        )
 
     def get_amount_value(self, date: date, irr: Rate, fx: float = 1.0) -> float:
         """

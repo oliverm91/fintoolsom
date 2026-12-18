@@ -10,7 +10,7 @@ import numpy as np
 from fintoolsom.rates.Rates import LinearInterestConvention, Rate, RateConvention
 
 from .coupons import FixedCoupon, OvernightCoupon, TermRateCoupon, XCCYCoupon
-from ...dates import AdjustmentDateConventionBase, ScheduleGenerator
+from ...dates import AccrualContext, AdjustmentDateConventionBase, ScheduleGenerator
 from ...dates.date_counts import date_ordinals
 from ...dates.term import Term
 from ...market.currencies import Currency
@@ -42,11 +42,7 @@ def _zero_spread(index: InterestIndex) -> Rate:
         return Rate(
             RateConvention(LinearInterestConvention, time_fraction_base=360), 0.0
         )
-    basis = RateConvention(
-        LinearInterestConvention,
-        convention.day_count_convention,
-        convention.time_fraction_base,
-    )
+    basis = RateConvention(LinearInterestConvention, convention.time_fraction)
     return Rate(basis, 0.0)
 
 
@@ -297,6 +293,8 @@ class FixedLeg(SwapLeg):
         maturity_date: date | None = None,
         fx_fixing_lag: int = 0,
         payment_lag: int = 0,
+        *,
+        context: AccrualContext | None = None,
     ) -> FixedLeg:
         """Bullet fixed leg generated from a start date and a term.
 
@@ -353,6 +351,7 @@ class FixedLeg(SwapLeg):
                 fx_fixing_date=fx_dates[i],
                 rate=rate,
                 termination_date=schedule[-1],
+                context=context,
             )
             for i in range(len(schedule) - 1)
         ]
@@ -530,18 +529,15 @@ class TermRateLeg(FloatingLeg):
         if on_accrual.all():
             return
         convention = index.rate_convention
-        day_count, base = convention.day_count_convention, convention.time_fraction_base
         ratios = np.asarray(
-            day_count.get_time_fraction(self.start_dates, self.end_dates, base),
+            convention.get_time_fraction(self.start_dates, self.end_dates),
             dtype=float,
-        ) / np.asarray(day_count.get_time_fraction(starts, ends, base), dtype=float)
+        ) / np.asarray(convention.get_time_fraction(starts, ends), dtype=float)
         self._window_start_ordinals = window_starts
         self._window_end_ordinals = window_ends
         # A coupon on its window keeps ratio 1 and linear: its interest is exact.
         self._window_ratios = np.where(on_accrual, 1.0, ratios)
-        self._window_power = ~on_accrual & (
-            convention.interest_convention is not LinearInterestConvention
-        )
+        self._window_power = ~on_accrual & (not convention.compounding.linear_accrual)
         self._projects_on_accrual = False
         # Index interest no longer telescopes to residuals[0] * df(first start).
         self._par_eligible = False

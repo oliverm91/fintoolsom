@@ -23,6 +23,7 @@ from typing import Self, Sequence
 import numpy as np
 
 from .Rates import Rate, RateConvention
+from ..dates import AccrualContext
 
 # Day base of the curves' time axis (Act/365).
 DAY_BASE = 365
@@ -158,32 +159,30 @@ class Curve(ABC):
         return 1.0 / (self._dfs_at_ordinals(ends) / self._dfs_at_ordinals(starts)) - 1
 
     def get_zero_rate(
-        self, d: date, rate_convention: RateConvention | None = None
+        self,
+        d: date,
+        rate_convention: RateConvention | None = None,
+        *,
+        context: AccrualContext | None = None,
     ) -> Rate:
         """Zero rate from ``curve_date`` to `d` (annual compounding, Act/365 by default)."""
         rc = rate_convention if rate_convention is not None else RateConvention()
-        yf = rc.day_count_convention.get_time_fraction(
-            self.curve_date, d, rc.time_fraction_base
-        )
-        return Rate(
-            rc, float(rc.interest_convention.get_rate_from_df(self.get_df(d), yf))
+        return Rate.from_discount_factor(
+            rc, self.get_df(d), self.curve_date, d, context=context
         )
 
     def get_forward_rate(
-        self, start: date, end: date, rate_convention: RateConvention | None = None
+        self,
+        start: date,
+        end: date,
+        rate_convention: RateConvention | None = None,
+        *,
+        context: AccrualContext | None = None,
     ) -> Rate:
         """Single rate over ``[start, end]`` equivalent to the curve's wealth factor."""
         rc = rate_convention if rate_convention is not None else RateConvention()
-        yf = rc.day_count_convention.get_time_fraction(
-            start, end, rc.time_fraction_base
-        )
-        return Rate(
-            rc,
-            float(
-                rc.interest_convention.get_rate_from_wf(
-                    self.get_wealth_factor(start, end), yf
-                )
-            ),
+        return Rate.from_wealth_factor(
+            rc, self.get_wealth_factor(start, end), start, end, context=context
         )
 
 

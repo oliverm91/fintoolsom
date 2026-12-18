@@ -221,13 +221,11 @@ def _stack_bond_sets(bond_sets) -> _StackedBonds:
                         bond.coupons.get_remaining_flows(calibration_date), dtype=float
                     ),
                     np.asarray(
-                        convention.day_count_convention.get_time_fraction(
-                            calibration_date, dates, convention.time_fraction_base
-                        ),
+                        bond.get_yield_time_fractions(calibration_date, convention),
                         dtype=float,
                     ),
                     irr.rate,
-                    convention.interest_convention,
+                    convention.compounding,
                     bond.get_present_value(calibration_date, irr),
                 )
             )
@@ -349,9 +347,7 @@ def _bond_instrument(calibration_date: date, bond: CLBond, irr: Rate) -> _Instru
         flows=bond.coupons.get_remaining_flows(calibration_date),
         maturity=bond.get_maturity_date(),
         irr=irr,
-        flow_dfs=lambda rate: np.asarray(
-            rate.get_discount_factor(calibration_date, end_dates)
-        ),
+        flow_dfs=lambda rate: bond.get_flow_discount_factors(calibration_date, rate),
         pv=lambda rate: bond.get_present_value(calibration_date, rate),
         irr_from_pv=lambda pv: bond.get_irr_from_present_value(
             calibration_date, pv, irr.rate_convention, initial_guess=irr.rate
@@ -375,11 +371,9 @@ def _deposit_instrument(
         return 100 * float(rate.get_discount_factor(calibration_date, payment_date))
 
     def irr_from_pv(value: float) -> Rate:
-        tf = convention.day_count_convention.get_time_fraction(
-            calibration_date, payment_date, convention.time_fraction_base
+        return Rate.from_discount_factor(
+            convention, value / 100, calibration_date, payment_date
         )
-        rate = convention.interest_convention.get_rate_from_df(value / 100, tf)
-        return Rate(convention, float(rate))
 
     return _Instrument(
         ts=np.array([(payment_date - calibration_date).days / 365]),

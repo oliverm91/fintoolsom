@@ -247,11 +247,8 @@ class PillarCurve(DailyGridCurve):
         if spot is not None and self.knot_dates[0] > self.curve_date:
             rc = spot.rate_convention
             df = math.exp(self._log_df_effective - shift * float(self._knot_tau[0]))
-            yf = rc.day_count_convention.get_time_fraction(
-                self.curve_date, self.knot_dates[0], rc.time_fraction_base
-            )
-            spot = Rate(
-                rc.copy(), float(rc.interest_convention.get_rate_from_df(df, yf))
+            spot = Rate.from_discount_factor(
+                rc.copy(), df, self.curve_date, self.knot_dates[0]
             )
         return replace(
             self,

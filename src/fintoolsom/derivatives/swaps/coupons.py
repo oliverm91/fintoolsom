@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from fintoolsom.rates.Rates import Rate
+from ...dates import AccrualContext
 
 
 @dataclass
@@ -71,11 +72,16 @@ class FixedCoupon(SwapCoupon):
     rate: Rate
     flow: float = field(init=False)
     termination_date: date | None = field(default=None, kw_only=True)
+    context: AccrualContext | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         super().__post_init__()
         interest = self.rate.get_accrued_interest(
-            self.residual, self.start_date, self.end_date, self.termination_date
+            self.residual,
+            self.start_date,
+            self.end_date,
+            self.termination_date if self.context is None else None,
+            context=self.context,
         )
         self.flow = float(interest) + self.amortization
 

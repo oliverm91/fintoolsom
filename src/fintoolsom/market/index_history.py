@@ -445,8 +445,4 @@ class OvernightInterestPriceHistory(OvernightHistory, InterestPriceHistory):
         prev, last = known[-2], known[-1]
         wf = self.values[last] / self.values[prev]
         rc = self.index.rate_convention
-        year_fraction = rc.day_count_convention.get_time_fraction(
-            prev, last, rc.time_fraction_base
-        )
-        rate_value = float(rc.interest_convention.get_rate_from_wf(wf, year_fraction))
-        return Rate(rc.copy(), rate_value)
+        return Rate.from_wealth_factor(rc.copy(), wf, prev, last)

@@ -31,6 +31,7 @@ payment_lag : int, default 0
 from __future__ import annotations
 
 from datetime import date
+from ...dates import AccrualContext
 
 from .legs import FixedLeg, OvernightLeg, TermRateLeg, XCCYFloatingLeg
 from ...dates import AdjustmentDateConventionBase
@@ -54,6 +55,7 @@ def fixed_leg(
     maturity_date: date | None = None,
     fx_fixing_lag: int = 0,
     payment_lag: int = 0,
+    context: AccrualContext | None = None,
 ) -> FixedLeg:
     """Fixed-rate leg.
 
@@ -85,6 +87,7 @@ def fixed_leg(
         maturity_date=maturity_date,
         fx_fixing_lag=fx_fixing_lag,
         payment_lag=payment_lag,
+        context=context,
     )
 
 
