@@ -25,11 +25,11 @@ are the years to each hump: `C` peaks at `HUMP_PEAK` ≈ 1.7933, so `C(x)` peaks
 | `NelsonSiegel(b0, b1, b2, lambda_)` | One hump, calibrated in 0.25-20 years |
 | `NelsonSiegelSvensson(b0, b1, b2, b3, lambda_, mu_)` | Two humps, calibrated in 0.25-3 and 2-20 years |
 | `.get_rate(t)`, `.get_df(t)`, `.get_params()` | Both models; `get_params()` is the betas, then the humps |
-| `.calibrate_from_bonds(date, [(CLBond, Rate), ...], duration_weighted=True, humps=None, estimate_humps=False)` | Fits every parameter to the bonds' PVs at their IRRs; returns one `CalibrationError` per bond |
-| `.calibrate_from_instruments(date, bonds_irr_list=[(CLBond, Rate), ...], deposits_irr_list=[(Deposit, Rate), ...], duration_weighted=True, humps=None, estimate_humps=False)` | The same with bonds and deposits in one stack of flows (a deposit is one flow of 100 at its payment date); returns one `CalibrationError` per instrument, bonds first |
+| `.calibrate_from_bonds(date, [(Bond, Rate), ...], duration_weighted=True, humps=None, estimate_humps=False)` | Fits every parameter to the bonds' PVs at their IRRs; returns one `CalibrationError` per bond |
+| `.calibrate_from_instruments(date, bonds_irr_list=[(Bond, Rate), ...], deposits_irr_list=[(Deposit, Rate), ...], duration_weighted=True, humps=None, estimate_humps=False)` | The same with bonds and deposits in one stack of flows (a deposit is one flow of 100 at its payment date); returns one `CalibrationError` per instrument, bonds first |
 | `.calibrate_from_curve(curve, humps=None)` | Fits a `PillarCurve`'s zero rates at its knots (humps by the solver, betas solved exactly for each); returns one `CalibrationError` per knot |
 | `Model.calibrate_many_from_curves(curves, global_humps=False)` | Fits many curves at once in batched numpy; returns `(models, errors)`, one model and one error list per curve |
-| `Model.calibrate_many_from_bonds([(date, [(CLBond, Rate), ...]), ...])` | Fits many bond sets at once in batched numpy; returns `(models, errors)`, one model and one error list per set |
+| `Model.calibrate_many_from_bonds([(date, [(Bond, Rate), ...]), ...])` | Fits many bond sets at once in batched numpy; returns `(models, errors)`, one model and one error list per set |
 | `CalibrationError` | `TypedDict` `{"term": float, "error_bps": float}`: the fit at one point |
 
 ### Calibration errors
@@ -38,7 +38,7 @@ Both calibrations set the model's parameters and return the fit at each point,
 fitted minus observed: `[{"term": 1.0, "error_bps": 2.1}, ...]`.
 
 - Bonds, in the order given: `term` is the bond's duration on the fitted curve,
-  `CLBond.get_duration_from_curve` (Σ t·flow·df / PV), and `error_bps` the IRR that
+  `Bond.get_duration_from_curve` (Σ t·flow·df / PV), and `error_bps` the IRR that
   prices the bond at its fitted PV minus its quoted IRR, in the quote's convention.
 - Curve, per knot after the curve date: `term` is its Act/365 year fraction, and
   `error_bps` the fitted zero rate minus the curve's, continuous Act/365.
@@ -158,7 +158,7 @@ models, errors = NelsonSiegelSvensson.calibrate_many_from_bonds(
 ## Notes
 
 - **As a curve.** `rates.ModelCurve(t, model, horizon)` wraps a fitted model into a
-  `Curve` for a `Market` or `CLBond`; both models are `rates.TermStructureModel`s.
+  `Curve` for a `Market` or `Bond`; both models are `rates.TermStructureModel`s.
 - **Fewer inputs, fewer humps.** With a handful of bonds Svensson's two humps are
   close to collinear; `NelsonSiegel` fits them more stably.
 - **Solver.** Both calibrations are bounded least squares on a residual vector

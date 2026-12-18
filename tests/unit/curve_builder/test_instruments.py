@@ -191,7 +191,7 @@ def test_matured_instruments_raise():
 def test_unsupported_instrument_type_raises():
     d_ok = Deposit("D90", "clp", TODAY + timedelta(days=90), 100.0)
     r = Rate(lin_act360(), 0.05)
-    with pytest.raises(TypeError, match="Expected CLBond or Deposit"):
+    with pytest.raises(TypeError, match="Expected Bond or Deposit"):
         build_curve_from_instruments(TODAY, [("not_an_instrument", r), (d_ok, r)])  # type: ignore[list-item]
 
 

@@ -23,7 +23,7 @@ from typing import (
 import numpy as np
 from scipy.optimize import least_squares
 
-from ..fixedIncome.CLBonds import CLBond
+from ..fixedIncome.Bonds import Bond
 from ..fixedIncome.Deposits import Deposit
 from ..rates.PillarCurve import PillarCurve
 from ..rates.Rates import Rate
@@ -335,7 +335,7 @@ class _Instrument(NamedTuple):
     flow_dfs: Callable[[Rate], np.ndarray]
 
 
-def _bond_instrument(calibration_date: date, bond: CLBond, irr: Rate) -> _Instrument:
+def _bond_instrument(calibration_date: date, bond: Bond, irr: Rate) -> _Instrument:
     end_dates = bond.coupons.get_remaining_end_dates(calibration_date)
     if not end_dates:
         raise ValueError(
@@ -589,7 +589,7 @@ class _NelsonSiegelModel:
     def calibrate_from_bonds(
         self,
         calibration_date: date,
-        bonds_irr_list: list[tuple[CLBond, Rate]],
+        bonds_irr_list: list[tuple[Bond, Rate]],
         initial_guess: Optional[list[float]] = None,
         duration_weighted: bool = True,
         humps: Optional[Sequence[float]] = None,
@@ -623,7 +623,7 @@ class _NelsonSiegelModel:
     def calibrate_from_instruments(
         self,
         calibration_date: date,
-        bonds_irr_list: Sequence[tuple[CLBond, Rate]] = (),
+        bonds_irr_list: Sequence[tuple[Bond, Rate]] = (),
         deposits_irr_list: Sequence[tuple[Deposit, Rate]] = (),
         initial_guess: Optional[list[float]] = None,
         duration_weighted: bool = True,
@@ -1256,7 +1256,7 @@ class _NelsonSiegelModel:
     @classmethod
     def calibrate_many_from_bonds(
         cls,
-        bond_sets: Sequence[tuple[date, list[tuple[CLBond, Rate]]]],
+        bond_sets: Sequence[tuple[date, list[tuple[Bond, Rate]]]],
         initial_guess: Optional[list[float]] = None,
     ) -> tuple[list[Self], list[list[CalibrationError]]]:
         """Fit one model per set of bonds, as :meth:`calibrate_from_bonds` on each,
@@ -1282,7 +1282,7 @@ class _NelsonSiegelModel:
 
         Parameters
         ----------
-        bond_sets : sequence of (date, list of (CLBond, Rate))
+        bond_sets : sequence of (date, list of (Bond, Rate))
             Calibration date and quoted bonds of each fit.
         initial_guess : list of float, optional
             Parameters in :meth:`get_params` order to start every set from

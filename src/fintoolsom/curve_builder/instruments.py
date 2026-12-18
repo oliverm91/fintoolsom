@@ -1,7 +1,7 @@
 """Curve bootstrap from fixed-income instruments: :func:`build_curve_from_instruments`.
 
 Bootstraps a :class:`~fintoolsom.rates.PillarCurve` from Chilean bonds
-(:class:`~fintoolsom.fixedIncome.CLBond`) and deposits
+(:class:`~fintoolsom.fixedIncome.Bond`) and deposits
 (:class:`~fintoolsom.fixedIncome.Deposit`) quoted by their :class:`~fintoolsom.rates.Rate`.
 Each instrument pins one pillar at its maturity date.
 """
@@ -16,7 +16,7 @@ from datetime import date
 import numpy as np
 from scipy.optimize import root
 
-from ..fixedIncome.CLBonds import CLBond
+from ..fixedIncome.Bonds import Bond
 from ..fixedIncome.Deposits import Deposit
 from ..rates import InterpolationMethod, PillarCurve, Rate
 from ..rates.Curve import DAY_BASE
@@ -44,10 +44,10 @@ class _ParsedInstrument:
 
 def _parse_instrument(
     curve_date: date,
-    instrument: CLBond | Deposit,
+    instrument: Bond | Deposit,
     irr: Rate,
 ) -> _ParsedInstrument:
-    if isinstance(instrument, CLBond):
+    if isinstance(instrument, Bond):
         end_dates = instrument.coupons.get_remaining_end_dates(curve_date)
         if not end_dates:
             raise ValueError(
@@ -84,7 +84,7 @@ def _parse_instrument(
             target_pv=target_pv,
             seed_rate=float(irr.rate),
         )
-    raise TypeError(f"Expected CLBond or Deposit, got {type(instrument).__name__}.")
+    raise TypeError(f"Expected Bond or Deposit, got {type(instrument).__name__}.")
 
 
 def _solve_segment_forward(
@@ -189,7 +189,7 @@ def _bootstrap_piecewise_constant(
 
 def build_curve_from_instruments(
     curve_date: date,
-    instruments: Sequence[tuple[CLBond | Deposit, Rate]],
+    instruments: Sequence[tuple[Bond | Deposit, Rate]],
     *,
     interp_method: InterpolationMethod = InterpolationMethod.PiecewiseConstant,
     reprice_tol: float = _INSTRUMENT_REPRICE_TOL,
@@ -198,19 +198,19 @@ def build_curve_from_instruments(
 
     Each instrument pins one pillar at its maturity date (payment date for a
     :class:`~fintoolsom.fixedIncome.Deposit`, last coupon end date for a
-    :class:`~fintoolsom.fixedIncome.CLBond`). Instruments may be passed in any order;
+    :class:`~fintoolsom.fixedIncome.Bond`). Instruments may be passed in any order;
     their maturities must be strictly after `curve_date` and mutually distinct.
 
     A :class:`~fintoolsom.fixedIncome.Deposit` is valued as a single cash flow of 100
     at its payment date discounted in its quote's :class:`~fintoolsom.rates.Rate`
-    convention; a :class:`~fintoolsom.fixedIncome.CLBond` is valued at its base-100
-    present value (:meth:`~fintoolsom.fixedIncome.CLBond.get_present_value`).
+    convention; a :class:`~fintoolsom.fixedIncome.Bond` is valued at its base-100
+    present value (:meth:`~fintoolsom.fixedIncome.Bond.get_present_value`).
 
     Parameters
     ----------
     curve_date : date
         Valuation / curve date (``df = 1``).
-    instruments : sequence of (CLBond | Deposit, Rate)
+    instruments : sequence of (Bond | Deposit, Rate)
         Instruments and their quoted rates (at least 2, with distinct maturities).
     interp_method : InterpolationMethod, optional
         Interpolation method of the resulting :class:`PillarCurve`
@@ -231,7 +231,7 @@ def build_curve_from_instruments(
         If fewer than 2 instruments are provided (a :class:`PillarCurve` needs at
         least 2 segments / 3 knots).
     TypeError
-        If an element is neither a :class:`CLBond` nor a :class:`Deposit`.
+        If an element is neither a :class:`Bond` nor a :class:`Deposit`.
     ValueError
         If an instrument has no flows after `curve_date`, two instruments share the
         same maturity date, `reprice_tol` is not a positive finite number, or the

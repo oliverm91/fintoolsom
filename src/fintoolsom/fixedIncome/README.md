@@ -6,6 +6,7 @@ Chilean bonds, deposits and a generic IRR solver.
 
 | Name | What it is |
 |---|---|
+| `Bond` | Shared cash flows, IRR, curve valuation, z-spread, duration, DV01 and convexity. |
 | `CLBond` | Chilean bond defined by its coupon table. Valued on base 100, then scaled to `notional`. |
 | `Coupons`, `Coupon` | Coupon table: amortization, interest, residual, dates and the accrual `RateConvention`. |
 | `Deposit` | Chilean time deposit (single payment): value, DV01 and duration at a given rate. |

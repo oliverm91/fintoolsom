@@ -159,7 +159,7 @@ The build is split in private modules, driven by `builder._CurveBuilder`.
 
 ## Building from bonds and deposits (`build_curve_from_instruments`)
 
-Bootstraps a standalone `PillarCurve` from `(CLBond | Deposit, Rate)` pairs, with one
+Bootstraps a standalone `PillarCurve` from `(Bond | Deposit, Rate)` pairs, with one
 pillar per instrument maturity (at least 2 instruments, distinct maturities, in any
 order):
 
@@ -175,7 +175,7 @@ curve = build_curve_from_instruments(
 ```
 
 A `Deposit` is valued as a single flow of 100 at its payment date in its `Rate`
-convention; a `CLBond` is valued at its base-100 PV. `PiecewiseConstant` is
+convention; a `Bond` is valued at its base-100 PV. `PiecewiseConstant` is
 bootstrapped sequentially (closed form per single-flow segment, Newton-Raphson per
 multi-flow bond segment); non-piecewise-constant methods warm-start from the
 piecewise-constant forwards and solve jointly with `scipy.optimize.root` (`hybr`).
