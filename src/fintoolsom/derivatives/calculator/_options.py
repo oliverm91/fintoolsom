@@ -128,6 +128,7 @@ def get_option_mtm(
 ) -> float:
     """Garman-Kohlhagen MTM in the quote currency.
 
+    The explicit `spot` argument is the FX rate for immediate delivery.
     On the maturity date the option is worth its intrinsic value,
     ``notional * max(sign * (spot - strike), 0)``; after it, nothing."""
     if _expired(option, t):
@@ -286,7 +287,7 @@ def get_mtm_option(
         Market at the valuation date.
     currency : Currency, optional
         Reporting currency; the quote currency when omitted. Another currency is
-        converted at spot (``market.convert_value_currency``).
+        converted at cash FX (``market.convert_value_currency``).
 
     Returns
     -------
@@ -296,7 +297,7 @@ def get_mtm_option(
     pair = instrument.currency_pair
     domestic_curve = market.get_discount_curve(pair.quote_currency)
     foreign_curve = market.get_discount_curve(pair.base_currency)
-    spot = market.get_fx_rate(market.t, pair).value
+    spot = market.get_cash_fx_rate(pair).value
 
     volatility = float("nan")  # unused once expired
     if not _expired(instrument, market.t):

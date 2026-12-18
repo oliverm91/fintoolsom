@@ -20,17 +20,24 @@ import warnings
 from collections import defaultdict
 from datetime import date
 
-from ..derivatives.calculator import Calculator
+from ..derivatives.calculator import Calculator, ValuationBatch
 from ..derivatives.forwards import Forward
 from ..derivatives.swaps import Swap
-from ..market.currencies import Currency, CurrencyName
+from ..market.currencies import Currency, CurrencyName, CurrencyPair
 from ..market.index import Index
 from ..market.conventions import FixedLegSpec, FloatingLegSpec
 from ..market.market import Market
 from ..rates import InterpolationMethod, Rate
 from ..rates.PillarCurve import MIN_KNOTS
 from ._errors import InsufficientQuotesError, RedundantQuoteWarning, RepricingError
-from ._keys import CurveKey, _built, _curve_id, _instrument_of
+from ._keys import (
+    CurveKey,
+    _built,
+    _curve_currency,
+    _curve_id,
+    _funding_key,
+    _instrument_of,
+)
 from ._plan import _Planner
 from ._seeds import _Seeder
 from ._solver import _LOCAL_METHODS, _SWEEP_TOL, _GroupSolve, _solve_unknowns
@@ -108,6 +115,25 @@ class _CurveBuilder:
         self.group_tol = float(group_tol)
         self.seeder = _Seeder(market, market.risk_free_index)
         self.plan = _Planner(quotes, market, self.seeder)
+        # An isolated foreign curve (e.g. SOFR alone) cannot imply cash FX.
+        # Check par in its currency, scaling only the numerical tolerances.
+        self._isolated_scales = {}
+        available = set(market.curves)
+        isolated, linked = set(), {report_currency}
+        for group in self.plan.groups:
+            available.update(group)
+            currencies = {_curve_currency(key) for key in group}
+            if len(currencies) == 1:
+                isolated.update(currencies)
+            else:
+                linked.update(currencies)
+        for local in isolated - linked:
+            if any(
+                _funding_key(market.risk_free_index, c) not in available
+                for c in (local, report_currency)
+            ):
+                pair = CurrencyPair(local, report_currency)
+                self._isolated_scales[local] = market.get_fx_rate(self.t, pair).value
         self._pinning: list = []  # (instrument, report currency) of every quote that owned a pillar
         self._pinned_dates: list[date] = []  # the pillar each of `_pinning` owns
         self._pinned_groups: list = []  # the group each of `_pinning` was solved in
@@ -245,15 +271,27 @@ class _CurveBuilder:
                     "more quotes in this build."
                 )
 
+        # A single-currency group (e.g. SOFR under SOFR) may precede the
+        # funding curves needed for cash FX. Its par root is currency independent.
+        currencies = {_curve_currency(key) for key in group}
+        solve_currency = currencies.pop() if len(currencies) == 1 else report_currency
+        if solve_currency in self._isolated_scales:
+            report_currency = solve_currency
+        sweep_tol = self.sweep_tol / self._isolated_scales.get(solve_currency, 1.0)
+        if solve_currency != report_currency:
+            # Scale only the intermediate stopping criterion by quoted spot.
+            # Final tolerances use actual cash FX after all curves are built.
+            pair = CurrencyPair(solve_currency, report_currency)
+            sweep_tol /= self.market.get_fx_rate(self.t, pair).value
         batches: dict = {}
         y = _solve_unknowns(
             solve,
             residual_instruments,
             pillar_dates,
-            report_currency,
+            solve_currency,
             f"Curve solve for group {set(free_dates)}",
             date_by_date=self.date_by_date,
-            sweep_tol=self.sweep_tol,
+            sweep_tol=sweep_tol,
             batches=batches,
         )
         solve.apply(y)  # root's last f-eval is not guaranteed to be at the solution.
@@ -264,7 +302,9 @@ class _CurveBuilder:
             (
                 residual_instruments,
                 report_currency,
-                batches.get(id(residual_instruments)),
+                batches.get(id(residual_instruments))
+                if solve_currency == report_currency
+                else ValuationBatch(residual_instruments, self.market, report_currency),
             )
         )
         for curve, dates in free_dates.items():
@@ -285,28 +325,41 @@ class _CurveBuilder:
             curve.interpolation_method in _LOCAL_METHODS for curve in built.values()
         ):
             return
-        # New pillars are always appended, so each curve's are its last values.
-        seeds = {
-            c: built[c].forward_rates[-len(dates) :]
-            for c, dates in self._free_dates.items()
-        }
-        solve = _GroupSolve.from_free_pillars(
-            self.market,
-            self.t,
-            self.interp_method,
-            self._fixed,
-            dict(self._free_dates),
-            seeds,
-        )
-        y = _solve_unknowns(
-            solve,
-            [instrument for instrument, _ in self._pinning],
-            self._pinned_dates,
-            self.report_currency,
-            "Joint solve of the cubic-spline curves",
-            date_by_date=False,
-        )
-        solve.apply(y)
+        # Independent currencies without funding curves have no common cash
+        # numeraire. Each such block can be solved separately.
+        blocks = defaultdict(dict)
+        for key, dates in self._free_dates.items():
+            local = _curve_currency(key)
+            ccy = local if local in self._isolated_scales else self.report_currency
+            blocks[ccy][key] = dates
+        for ccy, free in blocks.items():
+            seeds = {
+                c: built[c].forward_rates[-len(dates) :] for c, dates in free.items()
+            }
+            solve = _GroupSolve.from_free_pillars(
+                self.market,
+                self.t,
+                self.interp_method,
+                {key: self._fixed[key] for key in free},
+                free,
+                seeds,
+            )
+            instruments, dates = zip(
+                *(
+                    (i, d)
+                    for (i, currency), d in zip(self._pinning, self._pinned_dates)
+                    if currency == ccy
+                )
+            )
+            y = _solve_unknowns(
+                solve,
+                list(instruments),
+                dates,
+                ccy,
+                "Joint solve of the cubic-spline curves",
+                date_by_date=False,
+            )
+            solve.apply(y)
 
     def _pinned_mtms(self) -> list[float]:
         """MTM of each quote of `_pinning` on the curves as they are now.
@@ -325,7 +378,10 @@ class _CurveBuilder:
     def _check_repricing(self) -> None:
         """Raise if a quote that pinned a pillar was moved off par by a later group, or
         the fitted quotes of a group add up to more than `group_tol`."""
-        mtms = [abs(v) for v in self._pinned_mtms()]
+        mtms = [
+            abs(v) * self._isolated_scales.get(ccy, 1.0)
+            for v, (_, ccy) in zip(self._pinned_mtms(), self._pinning, strict=True)
+        ]
         off = [(v, i) for v, (i, _) in zip(mtms, self._pinning) if v > self.reprice_tol]
         if off:
             worst, instr = max(off, key=lambda p: p[0])
@@ -495,9 +551,12 @@ def build_curves(
         With a ``CubicSpline`` curve every pillar is finally solved jointly, since
         a spline pillar moves the whole curve.
     report_currency : Currency, optional
-        Currency the quotes' MTMs are valued in: the solve residuals, the repricing
-        check and the MTMs of :class:`RedundantQuoteWarning` (CLP by default). The
-        market needs the FX to it from every currency the quotes pay in.
+        Currency of the repricing tolerances and :class:`RedundantQuoteWarning`
+        (CLP by default). Single-currency groups solve at par in their own
+        currency. Before funding curves exist, quoted spot scales the sweep
+        tolerance. An isolated curve without both funding curves also checks
+        par locally with spot-scaled tolerances. Reporting a redundant quote
+        in another currency requires the funding curves for cash conversion.
     reprice_tol : float, optional
         Largest |MTM|, in `report_currency`, a quote that pinned a pillar may have
         once every curve is built (``1e-2`` by default); above it,

@@ -36,6 +36,15 @@ term-structure model.
 Its parameters are one forward rate per segment between knots, and discount factors
 are only a result of them.
 
+The curve takes its own read-only copy of `forward_rates`. To change a scenario,
+edit a copy and construct a new curve. This also refreshes the daily discount grid.
+
+```python
+rates = curve.forward_rates.copy()
+rates[0] += 0.0001
+scenario = curve.with_forward_rates(rates)
+```
+
 - `df(d) = df(first knot) · exp(−∫ f)`, with Act/365 continuous forwards from the
   first knot. When the first knot is after the curve date (the next business day for
   an overnight index, the spot lag of a term index), `spot_rate` discounts up to it

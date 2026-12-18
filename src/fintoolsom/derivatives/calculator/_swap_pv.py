@@ -303,7 +303,7 @@ def get_swap_mtm(swap: Swap, market: Market, currency: Currency) -> float:
     its own currency is valued there; otherwise (non-deliverable swap, or a
     UF leg, always paid in CLP) every flow is converted at its FX fixing and
     discounted in the settlement currency. Each leg PV is then converted to
-    `currency` at spot. The final notional exchange is the last coupon's
+    `currency` at the cash FX rate. The final notional exchange is the last coupon's
     amortization; a deliverable swap with ``initial_exchange`` also pays each
     leg's first residual on its first start date (:func:`_initial_exchange_pv`).
 

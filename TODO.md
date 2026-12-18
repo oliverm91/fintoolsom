@@ -5,6 +5,11 @@
 - Add UF products
 - Bring back projection curves? Interpolate projection rate which has a term tied to its index. Thought for TermRateIndexes... what happens if need to project 3M rate starting in 1 W?
   - Maybe not, but ability to add a short term rate to a term curve. Example: SOFR O/N as short rate for building TERMSOFR 3M curve.
+
+## Completed — FX spot lag in valuation (V4)
+
+The following notes describe the original behavior and the expected effect of the change.
+
 - FX spot lag in valuation (V4). The quoted spot `S` of a pair is the price for exchange on its spot date `s = pair.get_spot_date(t)` (USD/CLP T+2 offshore, T+1 by the current `FX_SPOT_LAGS` table), not on `t`. Today `Market` treats the FX of `t` as value `t`.
   - Current: CLP PV of a USD flow `N` on date `d` is `N * df_USD(d) * S`.
   - Correct, for any `d`: `PV_CLP = N * df_USD(d) / df_USD(s) * S * df_CLP(s)`. Move the USD flow from `d` to `s` on the USD curve, convert at `S` on `s`, discount the CLP from `s` to today. Equivalently convert at the forward anchored on spot, `F(d) = S * [df_USD(d) / df_CLP(d)] / [df_USD(s) / df_CLP(s)]`, and discount in CLP: `N * F(d) * df_CLP(d)`.

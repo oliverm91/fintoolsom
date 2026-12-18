@@ -143,7 +143,13 @@ def test_valuate_reports_an_option_in_the_requested_currency(curve_date, sample_
     in_clp = Calculator.valuate(call, market, Currency.CLP)
     in_usd = Calculator.valuate(call, market, Currency.USD)
     assert in_clp > 0
-    assert in_usd == pytest.approx(in_clp / 940.0, rel=1e-12)
+    s = USDCLP.get_spot_date(curve_date)
+    cash = 940.0 * sample_curve.get_df(s) / foreign.get_df(s)
+    assert in_clp == pytest.approx(
+        Calculator.get_option_mtm(call, curve_date, cash, 0.15, sample_curve, foreign),
+        rel=1e-12,
+    )
+    assert in_usd == pytest.approx(in_clp / cash, rel=1e-12)
     assert (
         Calculator.get_mtm_option(call, market) == in_clp
     )  # quote currency by default

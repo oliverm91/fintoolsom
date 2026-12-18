@@ -429,6 +429,22 @@ class _Jacobian:
                 curve = market.get_index_curve(args[0])
                 add(curve, rows, ords[0], 1.0)
                 add(curve, rows, ords[1], -1.0)
+            elif kind == "cash":
+                spot, settlement = args
+                if settlement != market.t:
+                    pair = spot.currency_pair
+                    add(
+                        market.get_discount_curve(pair.base_currency),
+                        rows,
+                        ords[0],
+                        -1.0,
+                    )
+                    add(
+                        market.get_discount_curve(pair.quote_currency),
+                        rows,
+                        ords[0],
+                        1.0,
+                    )
             else:  # Market._future_fx_rates_at_ordinals: anchor * df ratios
                 pair = args[0]
                 base, quote = pair.base_currency, pair.quote_currency
@@ -437,7 +453,7 @@ class _Jacobian:
                 last = market.get_fx_known_until(pair).toordinal()
                 future = ords[0] > last
                 rows, dates = rows[future], ords[0][future]
-                anchor = np.full(len(dates), last)
+                anchor = np.full(len(dates), args[1].toordinal())
                 for currency, sign in ((base, 1.0), (quote, -1.0)):
                     curve = market.get_discount_curve(currency)
                     add(curve, rows, dates, sign)

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def _convert(
     value: float, from_currency: Currency, to_currency: Currency, market: Market
 ) -> float:
-    """`value` converted at spot; see :meth:`Market.convert_value_currency`."""
+    """`value` converted at the cash FX rate; see :meth:`Market.convert_value_currency`."""
     return market.convert_value_currency(value, from_currency, to_currency)
 
 

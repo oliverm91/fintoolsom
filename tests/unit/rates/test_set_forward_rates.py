@@ -68,6 +68,37 @@ def test_updated_curve_is_the_curve_built_on_the_new_forwards(
     )
 
 
+@pytest.mark.parametrize("precalculate", [True, False])
+def test_forward_inputs_cannot_desynchronise_the_curve(precalculate):
+    rates = np.array(OLD)
+    curve = _discount(
+        InterpolationMethod.PiecewiseConstant, rates, precalculate=precalculate
+    )
+    before = curve.get_dfs(PROBE)
+    rates[:] = NEW
+    assert np.array_equal(curve.forward_rates, OLD)
+    assert np.array_equal(curve.get_dfs(PROBE), before)
+    assert np.array_equal(curve.parallel_bump_bps(0).get_dfs(PROBE), before)
+    assert np.array_equal(curve.copy().get_dfs(PROBE), before)
+    with pytest.raises(ValueError):
+        curve.forward_rates[0] = 0
+    with pytest.raises(ValueError):
+        curve.forward_rates.setflags(write=True)
+    with pytest.raises(AttributeError, match="with_forward_rates"):
+        curve.forward_rates = rates
+    scenario = curve.with_forward_rates(rates)
+    rates[:] = OLD
+    assert scenario.precalculate == precalculate
+    assert np.array_equal(
+        scenario.get_dfs(PROBE),
+        _discount(InterpolationMethod.PiecewiseConstant, NEW).get_dfs(PROBE),
+    )
+    assert np.array_equal(curve.get_dfs(PROBE), before)
+    scenario._set_forward_rates(rates)
+    assert not scenario.forward_rates.flags.writeable
+    assert rates.flags.writeable
+
+
 def test_the_number_of_forwards_is_checked():
     curve = _index(InterpolationMethod.PiecewiseConstant, OLD)
     with pytest.raises(ValueError, match="one entry per segment"):

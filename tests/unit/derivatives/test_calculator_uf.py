@@ -110,7 +110,10 @@ def test_traded_pair_projection_still_starts_from_spot():
     d = T + timedelta(days=30)
     fx = Calculator.get_fx_fixings(USD, CLP, [d], market)[0]
     usd = market.get_discount_curve(USD)
-    assert fx == pytest.approx(950.0 * usd.get_df(d) / CLP_CURVE.get_df(d), rel=1e-12)
+    s = CurrencyPair(USD, CLP).get_spot_date(T)
+    assert fx == pytest.approx(
+        950.0 * usd.get_df_fwd(s, d) / CLP_CURVE.get_df_fwd(s, d), rel=1e-12
+    )
 
 
 @pytest.mark.parametrize(

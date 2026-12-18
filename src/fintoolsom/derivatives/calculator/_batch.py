@@ -8,7 +8,7 @@ what :meth:`Calculator.valuate` gives for that instrument alone:
 * Swaps (``Swap`` itself, legs settled in their own currency or not) and NDFs
   are compiled: what depends only on the market's date, histories and risk-free index
   (which coupons are unpaid, which legs are valued at par, the flows of fixed legs, the
-  spot conversion) is computed once, and each call evaluates the curves once per
+  spot settlement date) is computed once, and each call evaluates the curves once per
   source (a discounting, an index curve, a projection or an FX pair) on every date the
   batch needs from it. The flows, FX and discount factors are then multiplied
   elementwise and each leg summed with :func:`math.fsum` on its own slice: the
@@ -82,7 +82,17 @@ class _Source:
             return market.get_index_curve(args[0])._dfs_at_ordinals(*self.ordinals)
         if kind == "accrual":  # Market._accrual_at_ordinals (_projected_flows)
             return market._accrual_at_ordinals(args[0], *self.ordinals)
-        return market._future_fx_rates_at_ordinals(args[0], *self.ordinals)  # "fx"
+        if kind == "cash":
+            spot, settlement = args
+            value = (
+                spot.value
+                if settlement == market.t
+                else market._cash_fx_value(spot, settlement)
+            )
+            return np.array([value])
+        return market._future_fx_rates_at_ordinals(
+            args[0], *self.ordinals, settlement=args[1]
+        )
 
 
 class _Uncompiled(Exception):
@@ -93,29 +103,29 @@ class _Leg:
     """One compiled leg: its terms ``flow * fx * df`` are ``[start, stop)`` of the
     batch's products, plus the head ``residual_0 * df(start_0)`` of a par leg, then
     its unpaid initial exchange ``-residual_0 * df(start_0)`` (``exchange``); its PV
-    is converted to the reporting currency at ``spot``."""
+    is converted to the reporting currency at the cash rate."""
 
-    __slots__ = ("start", "stop", "head", "spot", "exchange")
+    __slots__ = ("start", "stop", "head", "cash", "exchange")
 
-    def __init__(self, start: int, stop: int, head: int | None, spot: float):
-        self.start, self.stop, self.head, self.spot = start, stop, head, spot
+    def __init__(self, start: int, stop: int, head: int | None, cash: _Source | None):
+        self.start, self.stop, self.head, self.cash = start, stop, head, cash
         self.exchange: int | None = None
 
 
 class _Ndf:
-    """One compiled NDF: ``a * (s_t - strike) * df * spot``, ``s_t`` fixed or the
+    """One compiled NDF: ``a * (s_t - strike) * df * cash``, ``s_t`` fixed or the
     batch's FX value ``fx``."""
 
-    __slots__ = ("a", "strike", "s_t", "fx", "df", "spot")
+    __slots__ = ("a", "strike", "s_t", "fx", "df", "cash")
 
-    def __init__(self, a, strike, s_t, fx, df, spot):
-        self.a, self.strike, self.s_t, self.fx, self.df, self.spot = (
+    def __init__(self, a, strike, s_t, fx, df, cash):
+        self.a, self.strike, self.s_t, self.fx, self.df, self.cash = (
             a,
             strike,
             s_t,
             fx,
             df,
-            spot,
+            cash,
         )
 
 
@@ -136,7 +146,6 @@ class ValuationBatch:
         self.instruments = list(instruments)
         self.market, self.currency = market, currency
         self._sources: dict = {}
-        self._spots: dict = {}  # spot rate by settlement currency (identity)
         self._terms: list = []  # (flows, fx refs, df refs) per leg, before freezing
         self._projected: list = []  # (positions in the flows, residuals, fixed, refs)
         self._heads: list = []  # (residual_0, df ref) per par leg
@@ -180,24 +189,34 @@ class ValuationBatch:
     def _source(self, kind: str, *args) -> _Source:
         # Indexes and currencies by identity (equal objects at worst split a source);
         # a pair by value, as the market keys its FX histories (one is built per leg).
-        key = (kind, args[0]) if kind == "fx" else (kind, *(id(a) for a in args))
+        if kind in ("fx", "cash"):
+            key = (kind, args[0])
+        else:
+            key = (kind, *(id(a) for a in args))
         source = self._sources.get(key)
         if source is None:
+            if kind == "fx":
+                pair = args[0]
+                args = (pair, pair.get_spot_date(self.market.get_fx_known_until(pair)))
+            elif kind == "cash":
+                pair = args[0]
+                args = (
+                    self.market.get_fx_rate(self.market.t, pair),
+                    pair.get_spot_date(self.market.t),
+                )
             source = self._sources[key] = _Source(kind, args)
+            if kind == "cash":
+                source.add(np.array([args[1].toordinal()]))
         return source
 
     def _ref(self, source: _Source, *ordinals: np.ndarray) -> tuple:
         return (source, *source.add(*ordinals))
 
-    def _spot(self, settlement) -> float:
-        """Market.convert_value_currency's rate, ``value * rate`` (once per currency)."""
-        spot = self._spots.get(id(settlement))
-        if spot is None:
-            market = self.market
-            spot = self._spots[id(settlement)] = market.get_fx_rate(
-                market.t, CurrencyPair(settlement, self.currency)
-            ).value
-        return spot
+    def _cash(self, settlement) -> _Source | None:
+        """A shared, curve-dependent conversion per settlement currency."""
+        if settlement == self.currency:
+            return None
+        return self._source("cash", CurrencyPair(settlement, self.currency))
 
     def _compile(self, instrument):
         if type(instrument) is NDF:
@@ -231,7 +250,7 @@ class ValuationBatch:
         market = self.market
         t = market.t.toordinal()
         start = self._n_terms
-        spot = self._spot(settlement)
+        cash = self._cash(settlement)
         if leg.currency == settlement:  # _leg_pv
             if (
                 isinstance(leg, FloatingLeg)
@@ -248,25 +267,25 @@ class ValuationBatch:
                     self._add_terms(
                         leg.spreads_values, None, self._ref(index, leg._end_ordinals)
                     )
-                return _Leg(start, self._n_terms, head, spot)
+                return _Leg(start, self._n_terms, head, cash)
             future = self._unpaid_flows(leg, t)
             if future is None:
-                return _Leg(start, start, None, spot)
+                return _Leg(start, start, None, cash)
             payment = leg._payment_ordinals[future]
             discount = self._ref(
                 self._source("discount", leg.currency, collateral), payment
             )
             self._add_terms(self._flows, None, discount)
-            return _Leg(start, self._n_terms, None, spot)
+            return _Leg(start, self._n_terms, None, cash)
         future = self._unpaid_flows(leg, t)
         if future is None:
-            return _Leg(start, start, None, spot)
+            return _Leg(start, start, None, cash)
         pair = CurrencyPair(leg.currency, settlement)
         fx = self._ref(self._source("fx", pair), leg._fx_fixing_ordinals[future])
         payment = leg._payment_ordinals[future]
         discount = self._ref(self._source("discount", settlement, collateral), payment)
         self._add_terms(self._flows, fx, discount)
-        return _Leg(start, self._n_terms, None, spot)
+        return _Leg(start, self._n_terms, None, cash)
 
     def _unpaid_flows(self, leg, t: int):
         """_swap_pv._leg_flows when nothing is realised: the mask of the unpaid coupons
@@ -332,7 +351,7 @@ class ValuationBatch:
             s_t,
             fx,
             df,
-            self._spot(cp.quote_currency),
+            self._cash(cp.quote_currency),
         )
 
     def _freeze(self) -> None:
@@ -388,6 +407,8 @@ class ValuationBatch:
             [at(d) for _, d in self._heads] or [np.zeros(0, dtype=np.int64)]
         ).astype(np.intp)
         for _, plan in self._compiled:
+            for item in (plan,) if isinstance(plan, _Ndf) else plan:
+                item.cash = offset.get(item.cash, one)
             if isinstance(plan, _Ndf):
                 plan.fx = None if plan.fx is None else int(at(plan.fx)[0])
                 plan.df = None if plan.df is None else int(at(plan.df)[0])
@@ -461,7 +482,7 @@ class ValuationBatch:
                         pv = head + pv if leg.stop > leg.start else head
                     if leg.exchange is not None:
                         pv = pv + exchanges[leg.exchange]
-                    mtm.append(pv * leg.spot)
+                    mtm.append(pv * float(values[leg.cash]))
                 out[k] = mtm[0] - mtm[1]
         if self._fallback:
             from . import Calculator
@@ -496,14 +517,14 @@ class ValuationBatch:
 
         Only for a :attr:`differentiable` batch. The MTMs are sums of products of the
         values (``flow * fx * df`` per term, ``residual_0 * df`` per par head, ``a *
-        (s_t - strike) * df * spot`` per NDF) with constant coefficients, so each
+        (s_t - strike) * df * cash`` per NDF) with constant coefficients, so each
         derivative is a product of the others.
         """
         if self._gradient_rows is None:
             self._gradient_rows = self._gradient_layout()
-        term_row, term_scale, head_row, head_scale, exchange_row, exchange_scale = (
-            self._gradient_rows
-        )
+        terms, heads, exchanges = self._gradient_rows
+        term_row, term_sign, term_cash = terms
+        term_scale = term_sign * values[term_cash]
         grad = np.zeros((len(self.instruments), len(values)))
         flows = self._static_flows.copy()
         projected = self._projected_pos
@@ -513,6 +534,7 @@ class ValuationBatch:
         fx, df = values[self._fx_at], values[self._df_at]
         np.add.at(grad, (term_row, self._df_at), flows * fx * term_scale)
         np.add.at(grad, (term_row, self._fx_at), flows * df * term_scale)
+        np.add.at(grad, (term_row, term_cash), flows * fx * df * term_sign)
         if projected.size:  # flow = residual * interest(accrual) + fixed
             slope = self._residuals
             if not self._on_accrual:
@@ -524,47 +546,50 @@ class ValuationBatch:
                 (term_row[projected], self._accrual_at),
                 slope * fx[projected] * df[projected] * term_scale[projected],
             )
-        if head_row.size:
-            np.add.at(
-                grad, (head_row, self._head_at), self._head_residuals * head_scale
-            )
-        if exchange_row.size:
-            np.add.at(
-                grad,
-                (exchange_row, self._exchange_at),
-                self._exchange_amounts * exchange_scale,
-            )
+        for (row, sign, cash), at, amounts in (
+            (heads, self._head_at, self._head_residuals),
+            (exchanges, self._exchange_at, self._exchange_amounts),
+        ):
+            if row.size:
+                np.add.at(grad, (row, at), amounts * sign * values[cash])
+                np.add.at(grad, (row, cash), amounts * sign * values[at])
         for k, plan in self._compiled:
             if not isinstance(plan, _Ndf) or plan.a is None:
                 continue
             s_t = plan.s_t if plan.s_t is not None else values[plan.fx]
-            grad[k, plan.df] += plan.a * (s_t - plan.strike) * plan.spot
+            fv = plan.a * (s_t - plan.strike)
+            grad[k, plan.df] += fv * values[plan.cash]
+            grad[k, plan.cash] += fv * values[plan.df]
             if plan.fx is not None:
-                grad[k, plan.fx] += plan.a * values[plan.df] * plan.spot
+                grad[k, plan.fx] += plan.a * values[plan.df] * values[plan.cash]
         return grad
 
     def _gradient_layout(self) -> tuple:
-        """Instrument row and ``sign * spot`` of every term, par head and initial
-        exchange."""
-        term_row = np.zeros(self._static_flows.size, dtype=np.intp)
-        term_scale = np.zeros(self._static_flows.size)
-        head_row = np.zeros(self._head_residuals.size, dtype=np.intp)
-        head_scale = np.zeros(self._head_residuals.size)
-        exchange_row = np.zeros(self._exchange_amounts.size, dtype=np.intp)
-        exchange_scale = np.zeros(self._exchange_amounts.size)
+        """Instrument row, leg sign and cash FX column of each contribution."""
+
+        def layout(size):
+            return (
+                np.empty(size, dtype=np.intp),
+                np.empty(size),
+                np.empty(size, dtype=np.intp),
+            )
+
+        terms = layout(self._static_flows.size)
+        heads = layout(self._head_residuals.size)
+        exchanges = layout(self._exchange_amounts.size)
         for k, plan in self._compiled:
             if isinstance(plan, _Ndf):
                 continue
             for leg, sign in zip(plan, (1.0, -1.0)):  # receive - pay
-                term_row[leg.start : leg.stop] = k
-                term_scale[leg.start : leg.stop] = sign * leg.spot
-                if leg.head is not None:
-                    head_row[leg.head] = k
-                    head_scale[leg.head] = sign * leg.spot
-                if leg.exchange is not None:
-                    exchange_row[leg.exchange] = k
-                    exchange_scale[leg.exchange] = sign * leg.spot
-        return term_row, term_scale, head_row, head_scale, exchange_row, exchange_scale
+                for layout_arrays, pos in (
+                    (terms, slice(leg.start, leg.stop)),
+                    (heads, leg.head),
+                    (exchanges, leg.exchange),
+                ):
+                    if pos is not None:
+                        row, direction, cash = layout_arrays
+                        row[pos], direction[pos], cash[pos] = k, sign, leg.cash
+        return terms, heads, exchanges
 
 
 def _ndf_value(plan: _Ndf, values: np.ndarray) -> float:
@@ -579,4 +604,4 @@ def _ndf_value(plan: _Ndf, values: np.ndarray) -> float:
             raise ValueError(rate)
         s_t = rate
     fv = plan.a * (s_t - plan.strike)
-    return fv * float(values[plan.df]) * plan.spot
+    return fv * float(values[plan.df]) * float(values[plan.cash])

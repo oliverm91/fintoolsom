@@ -179,6 +179,7 @@ Currency.CLF = Currency(CurrencyName.CLF)
 # entry to set another market convention.
 DEFAULT_FX_SPOT_LAG = 2
 FX_SPOT_LAGS: dict[frozenset[Currency], int] = {
+    frozenset((Currency.CLF, Currency.CLP)): 0,
     frozenset((Currency.USD, Currency.CLP)): 1,
     frozenset((Currency.USD, Currency.CAD)): 1,
     frozenset((Currency.EUR, Currency.USD)): 2,
@@ -229,12 +230,15 @@ class CurrencyPair:
         -------
         date
         """
+        lag = self.spot_lag
+        if lag == 0:
+            return trade_date
         from ..dates.calendars import get_joint_calendar
 
         calendar = get_joint_calendar(
             self.base_currency.locality.value, self.quote_currency.locality.value
         )
-        return calendar.add_business_days(trade_date, self.spot_lag)
+        return calendar.add_business_days(trade_date, lag)
 
     def __hash__(self) -> int:
         return hash(self.name)
@@ -261,8 +265,10 @@ class FX_Rate:
         base_currency_curve: Curve,
         quote_currency_curve: Curve,
     ) -> float:
-        base_df = base_currency_curve.get_df(t)
-        quote_df = quote_currency_curve.get_df(t)
+        """Carry a spot quote from its settlement date to `t`."""
+        s = self.currency_pair.get_spot_date(base_currency_curve.curve_date)
+        base_df = base_currency_curve.get_df_fwd(s, t)
+        quote_df = quote_currency_curve.get_df_fwd(s, t)
         return self.value * base_df / quote_df
 
     def get_accrued_values_dates(
@@ -271,8 +277,10 @@ class FX_Rate:
         base_currency_curve: Curve,
         quote_currency_curve: Curve,
     ) -> np.ndarray:
-        base_df = base_currency_curve.get_dfs(ts)
-        quote_df = quote_currency_curve.get_dfs(ts)
+        """Vector form of :meth:`get_accrued_value_date`."""
+        s = self.currency_pair.get_spot_date(base_currency_curve.curve_date)
+        base_df = base_currency_curve.get_dfs(ts) / base_currency_curve.get_df(s)
+        quote_df = quote_currency_curve.get_dfs(ts) / quote_currency_curve.get_df(s)
         return self.value * base_df / quote_df
 
     def copy(self) -> Self:

@@ -78,8 +78,13 @@ def _df(market, currency: Currency, d: date) -> float:
     return market.get_discount_curve(currency).get_df(d)
 
 
+def _cash(market):
+    s = USD_CLP.get_spot_date(VAL_DATE)
+    return SPOT * _df(market, CLP, s) / _df(market, USD, s)
+
+
 def _forward_fx(market, d: date) -> float:
-    return SPOT * _df(market, USD, d) / _df(market, CLP, d)
+    return _cash(market) * _df(market, USD, d) / _df(market, CLP, d)
 
 
 def _xccy_flows(market, leg) -> list[float]:
@@ -102,14 +107,16 @@ def test_deliverable_xccy_leg_discounts_its_own_flows_in_its_own_currency(market
     assert Calculator._leg_pv(leg, None, market) == pytest.approx(expected, rel=1e-12)
 
 
-def test_deliverable_swap_converts_each_leg_pv_at_spot(market):
+def test_deliverable_swap_converts_each_leg_pv_at_cash_fx(market):
     usd, clp = _xccy_usd(), _fixed(Ccy.CLP)
     swap = Swap(receive_leg=usd, pay_leg=clp, is_deliverable=True)
-    expected = SPOT * Calculator._leg_pv(usd, None, market) - Calculator._leg_pv(
-        clp, None, market
-    )
+    expected = _cash(market) * Calculator._leg_pv(
+        usd, None, market
+    ) - Calculator._leg_pv(clp, None, market)
     assert swap.valuate(market, CLP) == pytest.approx(expected, rel=1e-12)
-    assert swap.valuate(market, USD) == pytest.approx(expected / SPOT, rel=1e-12)
+    assert swap.valuate(market, USD) == pytest.approx(
+        expected / _cash(market), rel=1e-12
+    )
 
 
 def test_non_deliverable_projects_fx_to_each_fixing_date(market):

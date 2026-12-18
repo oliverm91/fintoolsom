@@ -65,10 +65,13 @@ def _two_forward_case():
         curves={Currency.USD: curve_from_dfs(t, _FORWARD_DATES, _USD_DFS)},
     )
     market.add_fx_rate(t, FX_Rate(USDCLP, spot))
+    s = USDCLP.get_spot_date(t)
+    spot_fraction = (s - t).days / (_FORWARD_DATES[0] - t).days
+    cash = spot * (_CLP_DFS[0] / _USD_DFS[0]) ** spot_fraction
     quotes = [
         ForwardPriceQuote(
             currency_pair=USDCLP,
-            value=spot * usd_df / clp_df,
+            value=cash * usd_df / clp_df,
             is_buy=True,
             payment_date=d,
             quote_date=t,
@@ -217,7 +220,7 @@ def test_a_forward_inside_built_curves_is_ditched_with_its_mtm_over_the_base_not
     )
     instrument = quote.get_instrument()
     assert pct == pytest.approx(
-        mtm / (instrument.notional * 900.0), rel=1e-12
+        mtm / (instrument.notional * market.get_cash_fx_rate(USDCLP).value), rel=1e-12
     )  # base USD notional, in CLP
 
 

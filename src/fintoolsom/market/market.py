@@ -98,7 +98,8 @@ class Market:
             If `curve` is not a :class:`Curve`, or `key` is neither an ``Index`` nor
             a ``Currency``.
         ValueError
-            If `key` is the currency of :attr:`risk_free_index`: that currency
+            If the curve date differs from the market date, or if `key` is the
+            currency of :attr:`risk_free_index`: that currency
             discounts on the index's own curve.
         """
         if not isinstance(curve, Curve):
@@ -114,6 +115,10 @@ class Market:
             raise ValueError(
                 f"{key} is the currency of the risk-free index '{rfi.name}': it "
                 f"discounts on that index's curve; store the curve under the index."
+            )
+        if curve.curve_date != self.t:
+            raise ValueError(
+                f"Curve date {curve.curve_date} for {key} differs from market date {self.t}."
             )
         self.curves[key] = curve
 
@@ -476,6 +481,27 @@ class Market:
             return self.fx_history[currency_pair].get_fx_rate(t)
         raise KeyError(f"No {currency_pair} data loaded in market.")
 
+    def get_cash_fx_rate(self, currency_pair: CurrencyPair) -> FX_Rate:
+        """Today's exchange rate for immediate delivery, implied by the spot quote.
+
+        The spot quote settles on the pair's spot date. Both funding curves are
+        required for a nonzero lag. Published UF levels already have same-day value.
+        """
+        spot = self.get_fx_rate(self.t, currency_pair)
+        if currency_pair.base_currency == currency_pair.quote_currency:
+            return spot
+        settlement = currency_pair.get_spot_date(self.t)
+        if settlement == self.t:
+            return spot
+        return FX_Rate(currency_pair, self._cash_fx_value(spot, settlement))
+
+    def _cash_fx_value(self, spot: FX_Rate, settlement: date) -> float:
+        """Convert a quote with a known settlement date, including in a compiled batch."""
+        pair = spot.currency_pair
+        base = self.get_discount_curve(pair.base_currency).get_df(settlement)
+        quote = self.get_discount_curve(pair.quote_currency).get_df(settlement)
+        return spot.value * quote / base
+
     def get_future_fx_rate(self, t: date, currency_pair: CurrencyPair) -> FX_Rate:
         """FX rate of `currency_pair` fixing at `t`: known, or projected on the curves.
 
@@ -483,12 +509,12 @@ class Market:
         pair, the last published date for a pair priced by an index known ahead
         of time (the UF, up to the 9th of next month once CPI is out). A fixing
         on or before ``L`` is the loaded rate (:meth:`get_fx_rate`); a later one
-        is projected from the rate at ``L`` with forward discount factors on the
-        funding curves (:meth:`get_discount_curve`)::
+        is projected from the rate at ``L``, settling at ``s = pair.get_spot_date(L)``,
+        using the funding curves (:meth:`get_discount_curve`)::
 
-            FX(t) = FX(L) * [df_base(t) / df_base(L)] / [df_quote(t) / df_quote(L)]
+            FX(t) = FX(L) * [df_base(t) / df_base(s)] / [df_quote(t) / df_quote(s)]
 
-        which is ``spot * df_base(t) / df_quote(t)`` when ``L = self.t``. Under a
+        For UF, s = L. For a traded pair, FX(s) is the quoted spot. Under a
         common CSA the collateral adjustment of both currencies cancels in this
         ratio, so the funding curves are used regardless of collateral.
 
@@ -523,7 +549,11 @@ class Market:
         return FX_Rate(currency_pair, float(rate))
 
     def _future_fx_rates_at_ordinals(
-        self, currency_pair: CurrencyPair, ordinals: np.ndarray
+        self,
+        currency_pair: CurrencyPair,
+        ordinals: np.ndarray,
+        *,
+        settlement: date | None = None,
     ) -> np.ndarray:
         """:meth:`get_future_fx_rate` values for dates held as integer ordinals.
 
@@ -543,7 +573,8 @@ class Market:
             ).value
         if (~known).any():
             anchor = self.get_fx_rate(known_until, currency_pair).value
-            nodes = np.concatenate(([last_known], ordinals[~known]))
+            settlement = settlement or currency_pair.get_spot_date(known_until)
+            nodes = np.concatenate(([settlement.toordinal()], ordinals[~known]))
             df_base = self.get_discount_curve(base)._dfs_at_ordinals(nodes)
             df_quote = self.get_discount_curve(quote)._dfs_at_ordinals(nodes)
             fx[~known] = (
@@ -554,15 +585,17 @@ class Market:
     def convert_value_currency(
         self, value: float, from_currency: Currency, to_currency: Currency
     ) -> float:
-        """`value` in `from_currency` converted to `to_currency` at spot (:attr:`t`).
+        """Convert a present value at the cash rate (:meth:`get_cash_fx_rate`).
 
         Raises
         ------
         KeyError
-            If the pair has no rate loaded at :attr:`t`.
+            If the spot rate or a required funding curve is missing.
         """
+        if from_currency == to_currency:
+            return value
         pair = CurrencyPair(from_currency, to_currency)
-        return value * self.get_fx_rate(self.t, pair).value
+        return value * self.get_cash_fx_rate(pair).value
 
     def convert_future_value_currency(
         self, value: float, from_currency: Currency, to_currency: Currency, t: date

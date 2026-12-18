@@ -22,7 +22,7 @@ same instrument can be valued on any market, for example a bumped copy.
 ## Valuation
 
 `Calculator.valuate(instrument, market, currency)` sends each instrument to its
-pricer and reports the result in `currency`, converted at spot.
+pricer and reports the result in `currency`, converted at the cash FX rate.
 
 **Many instruments.** `Calculator.valuate_many(instruments, market, currency)`
 returns the same values as `valuate`, to the bit, reading each curve once. To value
@@ -63,12 +63,13 @@ FX fixing date. Every flow paid in another currency is converted at its FX fixin
 `market.get_future_fx_rate(d, pair)`:
 
 ```
-FX(d) = FX(L) · [df_base(d) / df_base(L)] / [df_quote(d) / df_quote(L)]
+FX(d) = FX(L) · [df_base(d) / df_base(s)] / [df_quote(d) / df_quote(s)]
 ```
 
 where `L = market.get_fx_known_until(pair)`: `t` for a traded pair, or the last
-published UF date for CLF/CLP. Fixings on or before `L` are read from the history.
-`market.convert_value_currency` (spot) and `market.convert_future_value_currency`
+published UF date for CLF/CLP. The settlement date `s = pair.get_spot_date(L)`
+is `L` for UF. Fixings on or before `L` are read from the history.
+`market.convert_value_currency` (cash FX) and `market.convert_future_value_currency`
 (the FX fixing of a date) convert amounts without building a `CurrencyPair`.
 
 Every coupon's amortization is paid with that coupon, so a bullet leg only repays
@@ -127,9 +128,10 @@ Calculator.get_leg_dv01(swap, LegSide.RECEIVE, market, Currency.CLP)  # about -1
 - **Options.** `Calculator.valuate(option, market, currency)` discounts on the
   funding curves of the pair's quote (domestic) and base (foreign) currencies,
   reads the pair's volatility surface, and converts the quote-currency MTM to
-  `currency` at spot.
+  `currency` at the cash FX rate. Explicit `spot` arguments in the low-level option
+  formulas mean the exchange rate for immediate delivery.
 - **Report currency.** Reporting in a currency other than the settlement one
-  converts at spot, so the market needs that pair's FX history.
+  uses cash FX. For nonzero spot lags this requires the quote and both funding curves.
 - **Curve builder.** `fintoolsom.curve_builder` solves curves with
   `Calculator.valuate`: a quote reprices exactly when its MTM is zero on the built
   market.

@@ -16,7 +16,7 @@ from fintoolsom.derivatives.calculator import Calculator, ValuationBatch
 from fintoolsom.derivatives.swaps import builders
 from fintoolsom.derivatives.swaps.simplified import SimplifiedSwap
 from fintoolsom.derivatives.swaps.swaps import Swap
-from fintoolsom.market import Currency
+from fintoolsom.market import Currency, CurrencyPair
 from fintoolsom.rates import Rate, RateConvention
 from tests.factories.swap_factory import (
     FX_TO_CLP,
@@ -87,7 +87,8 @@ def test_a_forward_start_adds_each_legs_notional_paid_on_its_start(market, colla
     df_usd = market.get_df(Currency.USD, FORWARD_START, collateral=collateral)
     df_clp = market.get_df(Currency.CLP, FORWARD_START, collateral=collateral)
     # Receive USD leg pays its notional at the start; pay CLP leg receives its own.
-    exchange = -USD_NOTIONAL * df_usd * FX_TO_CLP[Ccy.USD] + CLP_NOTIONAL * df_clp
+    cash = market.get_cash_fx_rate(CurrencyPair(Currency.USD, Currency.CLP)).value
+    exchange = -USD_NOTIONAL * df_usd * cash + CLP_NOTIONAL * df_clp
     assert with_exchange - without == pytest.approx(exchange, rel=1e-9)
     assert abs(exchange) > 1_000  # USD and CLP discount differently
 

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.derivatives.calculator import Calculator, ValuationBatch
 from fintoolsom.derivatives.forwards.forwards import NDF, Forward
 from fintoolsom.derivatives.swaps import builders
 from fintoolsom.derivatives.swaps.swaps import Swap
@@ -40,17 +40,49 @@ def market():
     return build_market()
 
 
+def _cash(market):
+    s = USD_CLP.get_spot_date(VAL_DATE)
+    return SPOT * market.get_df(CLP, s) / market.get_df(USD, s)
+
+
 def _fair_strike(market, d: date) -> float:
     """Forward FX on the funding curves: CSA-free by construction."""
     disc = market.get_discount_curve
-    return SPOT * disc(USD).get_df(d) / disc(CLP).get_df(d)
+    return _cash(market) * disc(USD).get_df(d) / disc(CLP).get_df(d)
+
+
+@pytest.mark.parametrize("collateral", COLLATERALS, ids=str)
+def test_spot_exchange_is_at_par_on_its_value_date(market, collateral):
+    s = USD_CLP.get_spot_date(market.t)
+    fwd = Forward(NOTIONAL, SPOT, s, True, USD_CLP, collateral_index=collateral)
+    assert Calculator.valuate(fwd, market, CLP) == pytest.approx(0, abs=1e-6)
+
+
+def test_batch_ndf_cash_conversion_moves_with_curves():
+    market = build_market()
+    ndf = NDF(NOTIONAL, STRIKE, PAYMENT, True, USD_CLP, fixing_date=FIXING)
+    batch = ValuationBatch([ndf], market, USD)
+    assert batch.differentiable
+    values = batch.source_values()
+    gradient = batch.gradient(values)[0]
+    curve = market.get_discount_curve(USD)
+
+    def bumped(bps):
+        market.set_curve(USD, curve.parallel_bump_bps(bps))
+        mtm = Calculator.valuate(ndf, market, USD)
+        assert batch.values()[0] == mtm
+        return mtm, batch.source_values()
+
+    up, up_values = bumped(1)
+    down, down_values = bumped(-1)
+    assert gradient @ (up_values - down_values) == pytest.approx(up - down, rel=1e-8)
 
 
 def test_uncollateralised_forward_discounts_on_the_funding_curves(market):
     fwd = Forward(NOTIONAL, STRIKE, PAYMENT, is_buy=True, currency_pair=USD_CLP)
     disc = market.get_discount_curve
     expected = NOTIONAL * (
-        SPOT * disc(USD).get_df(PAYMENT) - STRIKE * disc(CLP).get_df(PAYMENT)
+        _cash(market) * disc(USD).get_df(PAYMENT) - STRIKE * disc(CLP).get_df(PAYMENT)
     )
     assert Calculator.get_forward_mtm(fwd, market, CLP) == pytest.approx(
         expected, rel=1e-12
@@ -69,7 +101,7 @@ def test_sofr_collateralised_forward_discounts_each_leg_under_the_csa(market):
     disc = market.get_discount_curve
     df_sofr = market.get_index_curve(SOFR).get_df(PAYMENT)
     df_clp_sofr = disc(CLP).get_df(PAYMENT) * df_sofr / disc(USD).get_df(PAYMENT)
-    expected = NOTIONAL * (SPOT * df_sofr - STRIKE * df_clp_sofr)
+    expected = NOTIONAL * (_cash(market) * df_sofr - STRIKE * df_clp_sofr)
     mtm = Calculator.get_forward_mtm(fwd, market, CLP)
     assert mtm == pytest.approx(expected, rel=1e-12)
     uncollateralised = Calculator.get_forward_mtm(

@@ -40,7 +40,7 @@ def get_simplified_swap_mtm(
     """Mark-to-market of a :class:`SimplifiedSwap` in the reporting `currency`.
 
     Each leg's unpaid flows (:func:`_leg_flows`) are discounted in the leg
-    currency under the swap collateral, and the leg PV is converted at spot.
+    currency under the swap collateral, and the leg PV is converted at the cash FX rate.
 
     Parameters
     ----------

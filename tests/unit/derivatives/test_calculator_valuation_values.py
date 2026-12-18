@@ -74,6 +74,11 @@ def _funding_df(ccy: Currency, d: date) -> float:
     return _df(ICP if ccy == CLP else ccy, d)  # ICP funds CLP; others own curve
 
 
+SPOT = FX_TO_CLP[Ccy.USD]
+SPOT_DATE = USDCLP.get_spot_date(T)
+CASH = SPOT * _funding_df(CLP, SPOT_DATE) / _funding_df(USD, SPOT_DATE)
+
+
 def _discount(ccy: Currency, d: date, collateral) -> float:
     df = _funding_df(ccy, d)
     if collateral is not None:
@@ -137,10 +142,11 @@ def _fx(base: Currency, quote: Currency, f: date) -> float:
         level = lambda d: FX_TO_CLP[Ccy.USD] * (1 if d == T else PAST_FX_FACTOR)  # noqa: E731
     if f <= known:
         return level(f)
+    settlement = known if base == CLF else SPOT_DATE
     return (
         level(known)
-        * (_funding_df(base, f) / _funding_df(base, known))
-        / (_funding_df(quote, f) / _funding_df(quote, known))
+        * (_funding_df(base, f) / _funding_df(base, settlement))
+        / (_funding_df(quote, f) / _funding_df(quote, settlement))
     )
 
 
@@ -162,7 +168,7 @@ def _hand_leg_pv_clp(swap: Swap, leg) -> float:
             * fx
             * _discount(settle, c.payment_date, swap.collateral_index)
         )
-    return pv * (1.0 if settle == CLP else FX_TO_CLP[Ccy.USD])
+    return pv * (1.0 if settle == CLP else CASH)
 
 
 def _hand_swap_mtm_clp(swap: Swap) -> float:
@@ -316,13 +322,10 @@ def test_non_deliverable_fixing_on_payment_equals_deliverable(
 @pytest.mark.parametrize(
     "case", [c for c in swap_case_params() if "usd" in c.id.lower()][:40]
 )
-def test_reporting_currency_is_a_spot_conversion(case):
+def test_reporting_currency_is_a_cash_conversion(case):
     swap = build_swap(case)
     clp, usd = swap.valuate(MARKET, CLP), swap.valuate(MARKET, USD)
-    assert usd * FX_TO_CLP[Ccy.USD] == pytest.approx(clp, rel=1e-12, abs=1e-6)
-
-
-SPOT = FX_TO_CLP[Ccy.USD]
+    assert usd * CASH == pytest.approx(clp, rel=1e-12, abs=1e-6)
 
 
 PAY = date(2025, 7, 1)
@@ -330,17 +333,17 @@ PAY = date(2025, 7, 1)
 
 def test_forward_matches_its_hand_formula_and_reports_in_any_currency():
     fwd = Forward(N, 940.0, PAY, is_buy=True, currency_pair=USDCLP)
-    expected = N * (SPOT * _funding_df(USD, PAY) - 940.0 * _funding_df(CLP, PAY))
+    expected = N * (CASH * _funding_df(USD, PAY) - 940.0 * _funding_df(CLP, PAY))
     assert Calculator.valuate(fwd, MARKET, CLP) == pytest.approx(expected, rel=1e-12)
     assert Calculator.valuate(fwd, MARKET, USD) == pytest.approx(
-        expected / SPOT, rel=1e-12
+        expected / CASH, rel=1e-12
     )
     sell = Forward(N, 940.0, PAY, is_buy=False, currency_pair=USDCLP)
     assert Calculator.valuate(sell, MARKET, CLP) == pytest.approx(-expected, rel=1e-12)
 
 
 def test_forward_at_the_covered_parity_strike_is_worth_zero():
-    fair = SPOT * _funding_df(USD, PAY) / _funding_df(CLP, PAY)
+    fair = CASH * _funding_df(USD, PAY) / _funding_df(CLP, PAY)
     fwd = Forward(N, fair, PAY, is_buy=True, currency_pair=USDCLP)
     assert Calculator.valuate(fwd, MARKET, CLP) == pytest.approx(0.0, abs=1e-6)
 
@@ -365,7 +368,7 @@ def test_settled_forwards_are_worth_zero(pay):
     [
         (
             date(2025, 6, 27),
-            SPOT
+            CASH
             * _funding_df(USD, date(2025, 6, 27))
             / _funding_df(CLP, date(2025, 6, 27)),
         ),
@@ -379,7 +382,7 @@ def test_ndf_matches_its_hand_formula(fixing, fx):
     expected = N * (fx - 940.0) * _funding_df(CLP, PAY)
     assert Calculator.valuate(ndf, MARKET, CLP) == pytest.approx(expected, rel=1e-12)
     assert Calculator.valuate(ndf, MARKET, USD) == pytest.approx(
-        expected / SPOT, rel=1e-12
+        expected / CASH, rel=1e-12
     )
 
 

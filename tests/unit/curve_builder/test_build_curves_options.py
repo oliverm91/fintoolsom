@@ -15,7 +15,7 @@ from fintoolsom.curve_builder import (
 )
 from fintoolsom.curve_builder._keys import _instrument_of
 from fintoolsom.derivatives.calculator import Calculator
-from fintoolsom.market import Currency
+from fintoolsom.market import Currency, CurrencyPair, IRSQuote
 from fintoolsom.rates import InterpolationMethod
 from tests.factories import quote_factory
 
@@ -67,6 +67,45 @@ def test_another_report_currency_solves_the_same_curves(method):
         assert mtm == Calculator.valuate(instrument, usd, Currency.USD)
 
 
+@pytest.mark.parametrize(
+    "method", [InterpolationMethod.PiecewiseConstant, InterpolationMethod.CubicSpline]
+)
+def test_sofr_alone_can_be_built_before_the_usd_funding_curve(method):
+    quotes = [
+        q
+        for q in quote_factory.load_quotes()
+        if isinstance(q, IRSQuote) and q.fixed_leg.currency == Currency.USD
+    ]
+    market = quote_factory.quote_market()
+    build_curves(quotes, market, interp_method=method)
+    assert Currency.USD not in market.curves
+    assert (
+        max(
+            abs(Calculator.valuate(q.get_instrument(), market, Currency.USD))
+            for q in quotes
+        )
+        < 1e-8
+    )
+
+
+@pytest.mark.parametrize(
+    "method", [InterpolationMethod.PiecewiseConstant, InterpolationMethod.CubicSpline]
+)
+def test_independent_ois_curves_do_not_need_cross_currency_funding(method):
+    terms = ["1Y", "2Y", "5Y"]
+    quotes = quote_factory.par_quotes("usd_ois", terms) + quote_factory.par_quotes(
+        "clp_irs", terms, collateral=quote_factory.ICP
+    )
+    market = quote_factory.quote_market()
+    build_curves(quotes, market, interp_method=method)
+    assert set(market.curves) == {quote_factory.ICP, quote_factory.SOFR}
+    for q in quotes:
+        assert (
+            abs(Calculator.valuate(q.get_instrument(), market, q.fixed_leg.currency))
+            < 1e-8
+        )
+
+
 def test_a_tighter_reprice_tol_raises():
     with pytest.raises(RepricingError, match="no longer reprice"):
         _build(reprice_tol=1e-300)
@@ -96,7 +135,10 @@ def test_sweeps_above_sweep_tol_go_to_the_joint_solve(monkeypatch):
     roots.clear()
     # Unreachable: every sweep is followed by a joint solve of its group.
     _build(sweep_tol=1e-300)
-    assert set(joint) == {1e-4, 1e-300}
+    # SOFR is solved in USD before the USD funding curve exists.
+    market = quote_factory.quote_market()
+    spot = market.get_fx_rate(market.t, CurrencyPair(Currency.USD, Currency.CLP)).value
+    assert set(joint) == {1e-4, 1e-300, 1e-4 / spot, 1e-300 / spot}
     assert len(roots) > len(default_roots)
     assert max(roots) > 3  # a joint solve, not a sweep block
 

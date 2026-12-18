@@ -165,11 +165,13 @@ class _Seeder:
                         implied[curve][m] = z
 
         # 2. FX forwards, against the other currency's known curve.
-        for instr in instruments:
-            if isinstance(instr, Forward):
-                self.forward_zero(
-                    instr, implied, fixed_pillars, free_dates, pinned_free_date
-                )
+        forwards = (i for i in instruments if isinstance(i, Forward))
+        for instr in sorted(
+            forwards, key=lambda i: getattr(i, "fixing_date", i.payment_date)
+        ):
+            self.forward_zero(
+                instr, implied, fixed_pillars, free_dates, pinned_free_date
+            )
 
         # 3. Float-float (basis) swaps, against the other curves' known rates.
         for instr in instruments:
@@ -227,10 +229,10 @@ class _Seeder:
     ) -> None:
         """Seed one funding curve of `fwd` by covered interest parity.
 
-        With ``L`` the date the pair's FX is known until and ``T`` the pinned date,
+        With ``L`` the value date of the last known FX and ``T`` the pinned date,
         ``strike / FX(L) = [df_b(T)/df_b(L)] / [df_q(T)/df_q(L)]``. The unknown
-        side is taken flat over ``[L, T]`` and that zero rate is extended back to
-        the curve date. Skipped when neither or both sides are known.
+        side is taken flat back to the curve date for the first forward. Later
+        forwards share that first rate up to spot. Skipped if neither side is known.
         """
         pair = fwd.currency_pair
         keys = (
@@ -242,18 +244,25 @@ class _Seeder:
             fx_known = self.market.get_fx_rate(known_until, pair).value
         except KeyError:
             return
+        settlement = pair.get_spot_date(known_until)
         for unknown, known, sign in ((keys[0], keys[1], 1.0), (keys[1], keys[0], -1.0)):
             if unknown not in free_dates or not (m := pinned_free_date(unknown, fwd)):
                 continue
-            span = self.tau(m) - self.tau(known_until)
+            span = self.tau(m) - self.tau(settlement)
             log_known = self.log_df_change(
-                known, known_until, m, implied, fixed_pillars, free_dates
+                known, settlement, m, implied, fixed_pillars, free_dates
             )
             if span <= 0 or log_known is None or fwd.strike <= 0:
                 continue
             log_ratio = math.log(fwd.strike / fx_known)
             # base unknown: -z*span = log_ratio + log_known; quote unknown: -z*span = log_known - log_ratio.
-            implied[unknown][m] = -(sign * log_ratio + log_known) / span
+            log_change = sign * log_ratio + log_known
+            first = free_dates[unknown][0]
+            if settlement <= first and first in implied[unknown]:
+                log_spot = -implied[unknown][first] * self.tau(settlement)
+                implied[unknown][m] = -(log_spot + log_change) / self.tau(m)
+            else:
+                implied[unknown][m] = -log_change / span
             return
 
     def basis_zero(

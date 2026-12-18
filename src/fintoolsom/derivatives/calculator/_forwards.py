@@ -19,7 +19,7 @@ def get_forward_mtm(
 
     Domestic is the quote currency and foreign the base currency, each
     discounted under the forward's ``collateral_index`` (see
-    :meth:`Market.get_dfs`; None means uncollateralised); spot is read from
+    :meth:`Market.get_dfs`; None means uncollateralised); cash FX is read from
     `market` at ``market.t``. A forward paid on or before ``market.t`` is worth 0.
 
     Parameters
@@ -29,7 +29,7 @@ def get_forward_mtm(
     market : Market
         Market at the valuation date.
     currency : Currency
-        Reporting currency; the quote-currency MTM is converted at spot.
+        Reporting currency; the quote-currency MTM is converted at cash FX.
 
     Returns
     -------
@@ -40,11 +40,11 @@ def get_forward_mtm(
     if forward.payment_date <= market.t:
         return 0.0
     collateral = forward.collateral_index
-    spot = market.get_fx_rate(market.t, cp).value
+    cash = market.get_cash_fx_rate(cp).value
 
     df_d = market.get_df(cp.quote_currency, forward.payment_date, collateral=collateral)
     df_f = market.get_df(cp.base_currency, forward.payment_date, collateral=collateral)
-    notional_leg_vp = spot * forward.notional * df_f
+    notional_leg_vp = cash * forward.notional * df_f
     strike_leg_vp = forward.strike * forward.notional * df_d
 
     mtm = forward.sign * (notional_leg_vp - strike_leg_vp)
@@ -73,7 +73,7 @@ def get_ndf_mtm(
     market : Market
         Market at the valuation date.
     currency : Currency
-        Reporting currency; the quote-currency MTM is converted at spot.
+        Reporting currency; the quote-currency MTM is converted at cash FX.
 
     Returns
     -------

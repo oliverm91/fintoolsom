@@ -142,7 +142,7 @@ def test_parallel_bump_shifts_every_continuous_zero_rate_and_returns_a_copy(spot
 def test_copy_is_equal_and_independent():
     curve = _curve(spot_rate=SPOT)
     twin = curve.copy()
-    twin.forward_rates[0] = 0.0
+    assert not np.shares_memory(twin.forward_rates, curve.forward_rates)
     assert curve.forward_rates[0] == FWDS[0] and twin.spot_rate is not curve.spot_rate
 
 

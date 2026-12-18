@@ -53,7 +53,9 @@ market.get_dfs(Currency.CLP, dates, collateral=sofr)  # CLP_ICP * SOFR / USD_ICP
   is not a key: it discounts on the index's curve, so `set_curve(Currency.CLP, ...)`
   under ICP raises a `ValueError`.
 - `set_curve` rejects values that are not a `Curve` and keys that are neither an
-  `Index` nor a `Currency`.
+  `Index` nor a `Currency`. Every curve must have `curve.curve_date == market.t`,
+  including curves supplied to the constructor. To roll an earlier curve forward,
+  use `market.set_curve(key, curve.get_aged_curve(market.t))` where supported.
 
 ## FX spot lag
 
@@ -63,6 +65,7 @@ the value date of a spot deal, on the joint calendar of both currencies.
 
 | Pair | `spot_lag` |
 | --- | --- |
+| CLF/CLP | 0 |
 | USD/CLP, USD/CAD | 1 |
 | EUR/USD, GBP/USD, USD/JPY | 2 |
 | any other pair (`DEFAULT_FX_SPOT_LAG`) | 2 |
@@ -71,8 +74,15 @@ The lag is looked up in `FX_SPOT_LAGS`, keyed by the two currencies in either or
 so `CLP/USD` is T+1 too; add or change an entry to set another convention. It is not
 a dataclass field, so pairs stay equal and hash by their name. FX forward quotes
 (`ForwardPriceQuote`, `ForwardPointsQuote`) default `spot_lag` to the pair's.
-Valuation still reads the FX of date `t` as spot; the lag sets the dates quotes
-build, not how FX is projected.
+
+For a traded pair, let `S = market.get_fx_rate(t, pair).value` be the quoted
+spot settling on `s = pair.get_spot_date(t)`. Forward points are added to `S`.
+The cash rate for immediate delivery is
+`market.get_cash_fx_rate(pair).value = S * df_quote(s) / df_base(s)`.
+Present values are converted at this cash rate. A nonzero lag requires both
+funding curves. For a future value date `d`, the projected rate is
+`cash * df_base(d) / df_quote(d)`, so delivery on `s` recovers `S`.
+A quote's explicit `spot_lag` changes its schedule only.
 
 ## UF
 

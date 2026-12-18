@@ -133,8 +133,10 @@ def test_a_quote_falls_back_when_its_preferred_curve_is_built():
     )
     assert free == {riskless: [pay]}
     # An index curve is seeded in its first forward: covered interest parity on the df.
-    assert math.exp(-seeds[riskless][0] * (pay - t).days / 365) == pytest.approx(
-        900.0 * 0.98 / 928.0, rel=1e-12
+    s = usdclp.get_spot_date(t)
+    usd_fwd_df = 0.98 / market.get_discount_curve(USD).get_df(s)
+    assert math.exp(-seeds[riskless][0] * (pay - s).days / 365) == pytest.approx(
+        900.0 * usd_fwd_df / 928.0, rel=1e-12
     )
 
 

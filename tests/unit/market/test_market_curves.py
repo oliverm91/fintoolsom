@@ -41,6 +41,22 @@ def _flat(rate):
     return [math.exp(-rate * (d - T).days / 365) for d in DATES]
 
 
+@pytest.mark.parametrize("key", [ICP, USD])
+@pytest.mark.parametrize("offset", [-1, 1])
+def test_market_rejects_mismatched_curve_dates(key, offset):
+    market = _market()
+    original = market.curves[key]
+    curve = curve_from_dfs(T + timedelta(days=offset), [END], [0.8])
+    with pytest.raises(ValueError, match="differs from market date"):
+        Market(T, risk_free_index=ICP, curves={key: curve})
+    with pytest.raises(ValueError, match="differs from market date"):
+        market.set_curve(key, curve)
+    assert market.curves[key] is original
+    if offset < 0:
+        market.set_curve(key, curve.get_aged_curve(T))
+        assert market.get_df(CLP if key == ICP else USD, T) == 1.0
+
+
 def test_curves_are_stored_under_their_keys():
     assert set(_market().curves) == {ICP, SOFR, USD}
 

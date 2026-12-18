@@ -26,7 +26,7 @@ build_curves(
 | Keyword | Default | Meaning |
 |---|---|---|
 | `interp_method` | `PiecewiseConstant` | Interpolation of the curves the build creates |
-| `report_currency` | `CLP` | Currency every quote's MTM is valued in: the solve residuals, the repricing check and the MTMs of `RedundantQuoteWarning`. The market needs the FX to it. The curves do not depend on it beyond rounding |
+| `report_currency` | `CLP` | Currency of repricing tolerances and redundant quote MTMs. The market needs the FX to it. |
 | `reprice_tol` | `1e-2` | Largest \|MTM\|, in `report_currency`, a fitted quote may have after the whole build; above it, `RepricingError`. Absolute, so it depends on the notionals and the currency |
 | `sweep_tol` | `1e-4` | Largest \|MTM\| a date-by-date sweep may leave before its group is solved again jointly. Keep it below `reprice_tol` |
 | `group_tol` | `1` | Largest sum of \|MTM\|, in `report_currency`, of the fitted quotes of one solve group after the whole build; above it, `RepricingError`. Quotes that owned no pillar are not counted |
@@ -52,6 +52,15 @@ build_curves(
   - fixings that started coupons read;
   - the short end of overnight curves: today's fixing, or the last level ratio for
     ICP.
+
+Forward points and cross-currency notionals use the quoted spot. Projected FX
+is anchored on the spot value date. Present values use cash FX, so conversion
+requires both funding curves for pairs with a nonzero lag. A single-currency
+group can solve at par before those curves exist. The solver uses its own
+currency and scales the sweep tolerance by quoted spot. Final checks use cash
+FX when the curves are available. For an isolated foreign curve, the final
+check also uses the local currency and spot-scaled tolerances. To report
+redundant quotes in that case, set `report_currency` to the local currency.
 
 ## Example: feeding quotes to the builder
 

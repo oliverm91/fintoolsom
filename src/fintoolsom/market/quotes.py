@@ -325,8 +325,8 @@ class ForwardPriceQuote(_ForwardQuote):
         Quote date (keyword-only).
     spot_lag : int, optional
         Business days from `quote_date` to spot (keyword-only); None, the default,
-        takes the pair's :attr:`CurrencyPair.spot_lag` (T+1 for USD/CLP and
-        USD/CAD, else T+2).
+        takes the pair's :attr:`CurrencyPair.spot_lag` (T+0 for CLF/CLP, T+1 for
+        USD/CLP and USD/CAD, else T+2).
     payment_lag : int, default 1
         Business days from fixing to payment (keyword-only).
     """
@@ -392,8 +392,7 @@ class ForwardPointsQuote(_ForwardQuote):
         return effective_spot + self.value / self.points_divisor
 
     def get_instrument(self, market=None) -> Forward | NDF:
-        # Outright strike = market spot + points, using the market FX at quote_date (the
-        # same rate used to valuate the forward). Structure-only calls (no market) never
+        # Outright strike = quoted spot + points. Structure-only calls (no market) never
         # read the strike, so a 0 placeholder is fine there.
         strike = (
             self.to_outright(market.get_fx_rate(self.quote_date, self.currency_pair))

@@ -109,7 +109,7 @@ sofr_ois = Swap(  # receive SOFR vs 4.4%, SOFR CSA: discounted on the SOFR curve
     collateral_index=sofr,
 )
 Calculator.valuate(sofr_ois, market, Currency.USD)   # 5_863 USD
-Calculator.valuate(sofr_ois, market, Currency.CLP)   # 5_452_539 CLP, converted at spot
+Calculator.valuate(sofr_ois, market, Currency.CLP)   # 5_452_449 CLP, converted at cash FX
 ```
 
 #### Forwards
@@ -118,8 +118,8 @@ Calculator.valuate(sofr_ois, market, Currency.CLP)   # 5_452_539 CLP, converted 
 from fintoolsom.derivatives import NDF, Forward
 fwd = Forward(1e6, 935.0, date(2025, 1, 8), is_buy=True, currency_pair=usdclp)  # buy 1M USD at 935
 ndf = NDF(1e6, 935.0, date(2025, 1, 10), is_buy=True, currency_pair=usdclp, fixing_date=date(2025, 1, 8))
-Calculator.valuate(fwd, market, Currency.CLP)   # -2_114_056 CLP: the fair forward is 932.83
-Calculator.valuate(ndf, market, Currency.USD)   # -2_272 USD
+Calculator.valuate(fwd, market, Currency.CLP)   # -2_138_035 CLP: the fair forward is 932.80
+Calculator.valuate(ndf, market, Currency.USD)   # -2_298 USD
 ```
 
 ## Curve building

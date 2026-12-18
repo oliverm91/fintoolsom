@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from fintoolsom.derivatives.calculator import Calculator
 from fintoolsom.market import Currency
-from fintoolsom.market.currencies import CurrencyPair, FX_Rate
+from fintoolsom.market.currencies import CurrencyPair, FX_Rate, FX_SPOT_LAGS
 from tests.factories.swap_factory import (
     FX_TO_CLP,
     PAST_FX_FACTOR,
@@ -49,8 +49,11 @@ def _funding_df(market, ccy, d):
 
 def test_future_fx_rate_is_spot_carried_on_the_funding_curves(market):
     fx = market.get_future_fx_rate(FUTURE, USDCLP)
+    s = USDCLP.get_spot_date(VAL_DATE)
     expected = (
-        SPOT * _funding_df(market, USD, FUTURE) / _funding_df(market, CLP, FUTURE)
+        SPOT
+        * market.get_discount_curve(USD).get_df_fwd(s, FUTURE)
+        / market.get_discount_curve(CLP).get_df_fwd(s, FUTURE)
     )
     assert isinstance(fx, FX_Rate) and fx.currency_pair == USDCLP
     assert fx.value == pytest.approx(expected, rel=1e-14)
@@ -115,10 +118,51 @@ def test_calculator_fx_fixings_delegate_to_the_market(market):
     )
 
 
-def test_convert_value_currency_uses_spot(market):
-    assert market.convert_value_currency(2.0, USD, CLP) == pytest.approx(2.0 * SPOT)
-    assert market.convert_value_currency(2.0, CLP, USD) == pytest.approx(2.0 / SPOT)
+def test_convert_value_currency_uses_cash(market):
+    s = USDCLP.get_spot_date(VAL_DATE)
+    cash = SPOT * _funding_df(market, CLP, s) / _funding_df(market, USD, s)
+    assert market.get_fx_rate(VAL_DATE, USDCLP).value == SPOT
+    assert market.get_cash_fx_rate(USDCLP).value == pytest.approx(cash, rel=1e-14)
+    assert market.convert_value_currency(2.0, USD, CLP) == pytest.approx(
+        2.0 * cash, rel=1e-14
+    )
+    assert market.convert_value_currency(2.0, CLP, USD) == pytest.approx(
+        2.0 / cash, rel=1e-14
+    )
     assert market.convert_value_currency(2.0, CLP, CLP) == 2.0
+
+
+@pytest.mark.parametrize("lag", [0, 1, 2])
+def test_traded_fx_is_anchored_at_settlement(market, monkeypatch, lag):
+    monkeypatch.setitem(FX_SPOT_LAGS, frozenset((USD, CLP)), lag)
+    s = USDCLP.get_spot_date(VAL_DATE)
+    spot = market.get_fx_rate(VAL_DATE, USDCLP)
+    base, quote = market.get_discount_curve(USD), market.get_discount_curve(CLP)
+    dates = [VAL_DATE, VAL_DATE + timedelta(days=1), s, FUTURE]
+    expected = [SPOT * base.get_df_fwd(s, d) / quote.get_df_fwd(s, d) for d in dates]
+    assert market.get_cash_fx_rate(USDCLP).value == pytest.approx(
+        expected[0], rel=1e-14
+    )
+    assert spot.get_accrued_value_date(s, base, quote) == SPOT
+    np.testing.assert_allclose(
+        spot.get_accrued_values_dates(dates, base, quote), expected, rtol=1e-14
+    )
+    if lag:
+        assert market.get_future_fx_rate(s, USDCLP).value == SPOT
+    for d, fx in zip(dates, expected):
+        if d > VAL_DATE:
+            assert market.get_future_fx_rate(d, USDCLP).value == pytest.approx(
+                fx, rel=1e-14
+            )
+
+
+def test_uf_needs_no_discounting_for_cash():
+    market = build_market()
+    market.curves.clear()
+    assert CLFCLP.spot_lag == CLFCLP.invert().spot_lag == 0
+    assert market.get_cash_fx_rate(CLFCLP).value == uf_level(VAL_DATE)
+    with pytest.raises(KeyError):
+        market.get_cash_fx_rate(USDCLP)
 
 
 def test_convert_future_value_currency_uses_the_fx_fixing_of_its_date(market):

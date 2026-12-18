@@ -83,7 +83,8 @@ class PillarCurve(DailyGridCurve):
     knot_dates : list of date
         At least 3, strictly increasing, the first one on or after `curve_date`.
     forward_rates : array-like
-        One forward per segment: ``len(knot_dates) - 1`` values.
+        One forward per segment: ``len(knot_dates) - 1`` values. Stored read-only.
+        Use :meth:`with_forward_rates` to construct a new scenario.
     interpolation_method : InterpolationMethod
         How the forward varies between knots; one of ``allowed_methods``.
     spot_rate : Rate, optional
@@ -115,15 +116,32 @@ class PillarCurve(DailyGridCurve):
 
     # Derived state is annotated where it is assigned, not in the class body: an
     # annotation there would be a dataclass field, i.e. a constructor parameter.
+    def __setattr__(self, name, value):
+        if name == "forward_rates":
+            if hasattr(self, name):
+                raise AttributeError(
+                    "Use with_forward_rates() to change a curve's forwards."
+                )
+            value = self._readonly_forwards(value)
+        object.__setattr__(self, name, value)
+
+    @staticmethod
+    def _readonly_forwards(rates) -> np.ndarray:
+        # Own the inputs: callers may reuse a NumPy array for the next scenario.
+        forwards = np.asarray(rates, dtype=float)
+        if forwards.ndim != 1:
+            raise ValueError("forward_rates must be one-dimensional.")
+        # An immutable buffer also prevents re-enabling writes with setflags.
+        return np.frombuffer(forwards.tobytes(), dtype=float)
+
     def __post_init__(self):
         self._check_method()
         self.knot_dates = list(self.knot_dates)
-        self.forward_rates = np.asarray(self.forward_rates, dtype=float)
         self._check_knots()
         self._knot_tau: np.ndarray = year_fractions(self.curve_date, self.knot_dates)
-        self._cum: np.ndarray = np.concatenate(
-            ([0.0], np.cumsum(self.forward_rates * np.diff(self._knot_tau)))
-        )
+        self._segment_lengths = np.diff(self._knot_tau)
+        self._cum = np.zeros(len(self.knot_dates))
+        np.cumsum(self.forward_rates * self._segment_lengths, out=self._cum[1:])
         self._log_df_effective: float = self._log_df_first_knot()
         self._forward_integral: Callable[[np.ndarray], np.ndarray] = (
             self._build_forward_integral()
@@ -140,16 +158,14 @@ class PillarCurve(DailyGridCurve):
         the curve keeps one. Only for curves nothing else holds: a shared curve would
         change for all.
         """
-        forward_rates = np.asarray(forward_rates, dtype=float)
+        forward_rates = self._readonly_forwards(forward_rates)
         if forward_rates.shape != self.forward_rates.shape:
             raise ValueError(
                 f"forward_rates must have one entry per segment: expected "
                 f"{len(self.forward_rates)}, got {len(forward_rates)}."
             )
-        self.forward_rates = forward_rates
-        self._cum = np.concatenate(
-            ([0.0], np.cumsum(forward_rates * np.diff(self._knot_tau)))
-        )
+        object.__setattr__(self, "forward_rates", forward_rates)
+        np.cumsum(forward_rates * self._segment_lengths, out=self._cum[1:])
         self._log_df_effective = self._log_df_first_knot()
         self._forward_integral = self._build_forward_integral()
         self._grid, self._grid_horizon = None, -1
@@ -245,10 +261,13 @@ class PillarCurve(DailyGridCurve):
         )
 
     def copy(self) -> Self:
+        return self.with_forward_rates(self.forward_rates)
+
+    def with_forward_rates(self, forward_rates: Sequence[float] | np.ndarray) -> Self:
+        """Return an independent curve with new segment forwards and a rebuilt grid."""
         return replace(
             self,
-            knot_dates=list(self.knot_dates),
-            forward_rates=self.forward_rates.copy(),
+            forward_rates=forward_rates,
             spot_rate=None if self.spot_rate is None else self.spot_rate.copy(),
         )
 
