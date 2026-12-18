@@ -12,6 +12,12 @@ Interest rates and the curves used for pricing.
   interest and conversion to another convention. Every method takes a date or a
   list of dates.
 
+Use `Linear()`, `Compounded(frequency=2)` or `Continuous()`. For a nominal
+annual rate y with m compounding periods the wealth factor is
+`(1 + y/m) ** (m * tau)`. The default frequency is annual.
+`get_df_derivative(y, tau)` and `get_df_second_derivative(y, tau)` differentiate
+the discount factor with respect to the decimal quote.
+
 ## Curves
 
 `Curve` (`Curve.py`) is the base of everything a `Market` stores. Every curve can

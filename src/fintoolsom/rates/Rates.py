@@ -9,6 +9,20 @@ from ..dates import DayCountConventionBase, ActualDayCountConvention
 
 
 class InterestConventionBase(ABC):
+    __slots__ = ()
+    # Term coupons may need to accrue a fixing over a different window.
+    linear_accrual = False
+
+    @classmethod
+    def get_df_derivative(cls, rate_value, time_fraction):
+        """First derivative of the discount factor with respect to the quoted rate."""
+        raise NotImplementedError
+
+    @classmethod
+    def get_df_second_derivative(cls, rate_value, time_fraction):
+        """Second derivative with respect to the quoted rate."""
+        raise NotImplementedError
+
     @staticmethod
     @abstractmethod
     def get_wf_from_rate(
@@ -45,6 +59,19 @@ class InterestConventionBase(ABC):
 
 
 class LinearInterestConvention(InterestConventionBase):
+    __slots__ = ()
+    linear_accrual = True
+
+    @classmethod
+    def get_df_derivative(cls, rate_value, time_fraction):
+        return -time_fraction * cls.get_df_from_rate(rate_value, time_fraction) ** 2
+
+    @classmethod
+    def get_df_second_derivative(cls, rate_value, time_fraction):
+        return (
+            2 * time_fraction**2 * cls.get_df_from_rate(rate_value, time_fraction) ** 3
+        )
+
     @staticmethod
     def get_wf_from_rate(
         rate_value: float | np.ndarray, time_fraction: float | np.ndarray
@@ -63,6 +90,25 @@ class LinearInterestConvention(InterestConventionBase):
 
 
 class CompoundedInterestConvention(InterestConventionBase):
+    __slots__ = ()
+
+    @classmethod
+    def get_df_derivative(cls, rate_value, time_fraction):
+        return (
+            -time_fraction
+            * cls.get_df_from_rate(rate_value, time_fraction)
+            / (1 + rate_value)
+        )
+
+    @classmethod
+    def get_df_second_derivative(cls, rate_value, time_fraction):
+        return (
+            time_fraction
+            * (time_fraction + 1)
+            * cls.get_df_from_rate(rate_value, time_fraction)
+            / (1 + rate_value) ** 2
+        )
+
     @staticmethod
     def get_wf_from_rate(
         rate_value: float | np.ndarray, time_fraction: float | np.ndarray
@@ -81,6 +127,16 @@ class CompoundedInterestConvention(InterestConventionBase):
 
 
 class ExponentialInterestConvention(InterestConventionBase):
+    __slots__ = ()
+
+    @classmethod
+    def get_df_derivative(cls, rate_value, time_fraction):
+        return -time_fraction * cls.get_df_from_rate(rate_value, time_fraction)
+
+    @classmethod
+    def get_df_second_derivative(cls, rate_value, time_fraction):
+        return time_fraction**2 * cls.get_df_from_rate(rate_value, time_fraction)
+
     @staticmethod
     def get_wf_from_rate(
         rate_value: float | np.ndarray, time_fraction: float | np.ndarray
@@ -96,6 +152,67 @@ class ExponentialInterestConvention(InterestConventionBase):
     @staticmethod
     def _strfy():
         return "exp"
+
+
+@dataclass(frozen=True, slots=True)
+class Linear(LinearInterestConvention):
+    """Simple interest over the quoted time fraction."""
+
+
+@dataclass(frozen=True, slots=True)
+class Continuous(ExponentialInterestConvention):
+    """Continuous compounding."""
+
+
+@dataclass(frozen=True, slots=True)
+class Compounded(CompoundedInterestConvention):
+    """Nominal annual rate compounded `frequency` times per year."""
+
+    frequency: int = 1
+
+    def __post_init__(self):
+        if type(self.frequency) is not int or self.frequency <= 0:
+            raise ValueError("frequency must be a positive integer.")
+
+    def get_wf_from_rate(self, rate_value, time_fraction):
+        m = self.frequency
+        if m == 1:
+            return CompoundedInterestConvention.get_wf_from_rate(
+                rate_value, time_fraction
+            )
+        if np.any(rate_value <= -m):
+            raise ValueError("Rate must be greater than -frequency.")
+        return np.exp((m * time_fraction) * np.log1p(rate_value / m))
+
+    def get_rate_from_wf(self, wf, time_fraction):
+        if self.frequency == 1:
+            return CompoundedInterestConvention.get_rate_from_wf(wf, time_fraction)
+        return self.frequency * np.expm1(np.log(wf) / (self.frequency * time_fraction))
+
+    def get_df_from_rate(self, rate_value, time_fraction):
+        return 1 / self.get_wf_from_rate(rate_value, time_fraction)
+
+    def get_rate_from_df(self, df, time_fraction):
+        return self.get_rate_from_wf(1 / df, time_fraction)
+
+    def get_df_derivative(self, rate_value, time_fraction):
+        return (
+            -time_fraction
+            * self.get_df_from_rate(rate_value, time_fraction)
+            / (1 + rate_value / self.frequency)
+        )
+
+    def get_df_second_derivative(self, rate_value, time_fraction):
+        m = self.frequency
+        return (
+            time_fraction
+            * (time_fraction + 1 / m)
+            * self.get_df_from_rate(rate_value, time_fraction)
+            / (1 + rate_value / m) ** 2
+        )
+
+    def __str__(self):
+        return "comp" if self.frequency == 1 else f"comp({self.frequency})"
 
 
 @dataclass(slots=True)

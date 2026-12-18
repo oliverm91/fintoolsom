@@ -1,4 +1,7 @@
 from .Rates import (
+    Linear,
+    Compounded,
+    Continuous,
     Rate,
     RateConvention,
     InterestConventionBase,
