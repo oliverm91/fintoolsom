@@ -8,7 +8,7 @@
 
 Financial calculations in pure Python, specialised in the Chilean market (ICP, UF,
 CLP/USD cross-currency): dates and calendars, rates and curves, curve
-bootstrapping, CSA-aware derivatives valuation, Chilean bonds. Meant for personal use.
+bootstrapping, CSA-aware derivatives valuation, Chilean and international bonds. Meant for personal use.
 
 ## Packages
 
@@ -19,10 +19,17 @@ bootstrapping, CSA-aware derivatives valuation, Chilean bonds. Meant for persona
 | [`market`](src/fintoolsom/market/README.md) | Currencies, FX, indexes and fixings, the UF, quotes, volatility surfaces, `Market` |
 | [`curve_builder`](src/fintoolsom/curve_builder/README.md) | `build_curves`: bootstraps every index and discount curve from quotes |
 | [`derivatives`](src/fintoolsom/derivatives/README.md) | FX forwards and NDFs, swaps (IRS, OIS, basis, cross-currency, UF), FX options; `Calculator` |
-| [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Chilean bonds (`CLBond`), deposits, `get_irr` |
+| [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
 | [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson |
 
 ## Quick start
+
+### International bonds
+
+[`InternationalBond.valuate`](src/fintoolsom/fixedIncome/README.md#internationalbond)
+accepts a clean price, dirty price, yield, present value or settlement amount.
+It returns all five plus accrued interest. See the [rate conventions](src/fintoolsom/rates/README.md)
+for preset yields, deposit conventions and the migration to immutable rates.
 
 ### Chilean bonds
 

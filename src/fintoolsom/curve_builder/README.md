@@ -76,29 +76,28 @@ date (`CurrencyPair.spot_lag`: T+1 for USD/CLP) unless it is given `spot_lag`.
 from datetime import date
 
 from fintoolsom.curve_builder import build_curves
-from fintoolsom.dates import ActualDayCountConvention, ModifiedFollowingConvention
-from fintoolsom.dates.time_fractions import TF_Actual360
+from fintoolsom.dates import ModifiedFollowingConvention
 from fintoolsom.market import (
     Currency, CurrencyPair, FixedLegSpec, FloatingLegSpec, ForwardPointsQuote, FX_Rate, IRSQuote, Market,
     OvernightInterestPriceHistory, OvernightInterestPriceIndex, OvernightRateHistory, OvernightRateIndex,
     PaymentFrequency, QuotedSide, Term, TermUnit,
 )
-from fintoolsom.rates import InterpolationMethod, LinearInterestConvention, Rate, RateConvention
+from fintoolsom.rates import ICP, SOFR, InterpolationMethod, Rate
 
 t = date(2026, 11, 6)
 icp = OvernightInterestPriceIndex("ICP", currency=Currency.CLP)
 sofr = OvernightRateIndex("SOFR", currency=Currency.USD)
 usdclp = CurrencyPair(Currency.USD, Currency.CLP)
-convention = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
 cl, us = ModifiedFollowingConvention("CL"), ModifiedFollowingConvention("US")
 
 market = Market(t, risk_free_index=icp)
 market.add_index(OvernightInterestPriceHistory(icp, {date(2026, 11, 5): 100.0, t: 100.0125}))
-market.add_index(OvernightRateHistory(sofr, {t: Rate(convention, 0.0365)}))
+market.add_index(OvernightRateHistory(sofr, {t: Rate(SOFR, 0.0365)}))
 market.add_fx_rate(t, FX_Rate(usdclp, 945.0))
 
 def ois(years, level, currency, adj, index, frequency, collateral):
-    specs = (currency, frequency, adj, TF_Actual360())
+    specs = (currency, frequency, adj)
+    convention = ICP if index == icp else SOFR
     return IRSQuote(
         QuotedSide.RECEIVE, Term(years, TermUnit.Y, adj), adj, quote_date=t, collateral_index=collateral,
         fixed_leg=FixedLegSpec(*specs, Rate(convention, level)),
