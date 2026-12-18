@@ -2,6 +2,7 @@
 
 import calendar
 from abc import ABC, abstractmethod
+from bisect import bisect_right, bisect_left
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
@@ -159,11 +160,24 @@ class Thirty360US(FixedBasis):
         super().__init__(Days30UDayCountConvention, 360)
 
 
-class TF_30_360Base(FixedBasis):
+class TF_30_360Base(TimeFraction):
+    """Compatibility hook for custom 30/360 day adjustment rules."""
+
     __slots__ = ()
 
+    @abstractmethod
+    def get_d_1_and_2(self, start_date: date, end_date: date) -> tuple[int, int]:
+        """Return adjusted day numbers for the two endpoints."""
 
-class Thirty360BondBasis(TF_30_360Base):
+    def get_day_count_factor(self, start_date, end_date):
+        d1, d2 = self.get_d_1_and_2(start_date, end_date)
+        months = (
+            (end_date.year - start_date.year) * 12 + end_date.month - start_date.month
+        )
+        return (30 * months + d2 - d1) / 360
+
+
+class Thirty360BondBasis(FixedBasis, TF_30_360Base):
     __slots__ = ()
 
     def __init__(self):
@@ -174,7 +188,7 @@ class Thirty360BondBasis(TF_30_360Base):
         return d, min(30, end_date.day) if d == 30 else end_date.day
 
 
-class ThirtyE360(TF_30_360Base):
+class ThirtyE360(FixedBasis, TF_30_360Base):
     __slots__ = ()
 
     def __init__(self):
@@ -185,7 +199,7 @@ class ThirtyE360(TF_30_360Base):
 
 
 @dataclass(frozen=True, slots=True, init=False)
-class ThirtyE360ISDA(TF_30_360Base):
+class ThirtyE360ISDA(FixedBasis, TF_30_360Base):
     termination_date: date | None
 
     def __init__(self, termination_date=None):
@@ -275,11 +289,19 @@ class ActualActualICMA(TimeFraction):
             return -self._fraction(end, start, context)
         if start < dates[0] or end > dates[-1]:
             raise ValueError("Reference periods do not cover the accrual dates.")
-        return sum(
-            (min(end, b) - max(start, a)).days / (context.frequency * (b - a).days)
-            for a, b in zip(dates, dates[1:])
-            if a < end and b > start
-        )
+        if start == end:
+            return 0.0
+        # Only the two boundary periods can be partial. Count full periods
+        # directly so pricing a long vector avoids scanning it for each flow.
+        first = bisect_right(dates, start) - 1
+        last = bisect_left(dates, end)
+        first_days = (dates[first + 1] - dates[first]).days
+        if last == first + 1:
+            return (end - start).days / (context.frequency * first_days)
+        left = (dates[first + 1] - start).days / first_days
+        right = (end - dates[last - 1]).days / (dates[last] - dates[last - 1]).days
+        full_periods = last - first - 2
+        return (left + full_periods + right) / context.frequency
 
     def get_day_count_factor(
         self, start_date, end_date, frequency, period_start=None, period_end=None

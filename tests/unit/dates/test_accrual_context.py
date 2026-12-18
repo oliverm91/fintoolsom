@@ -50,3 +50,26 @@ def test_reference_periods():
         tf.get_time_fraction(A, C, context=AccrualContext(2, A, B))
     with pytest.raises(ValueError):
         AccrualContext(2, reference_dates=(B, A))
+
+
+def test_legacy_custom_30_360():
+    from fintoolsom.dates import TF_30_360Base
+
+    class Custom(TF_30_360Base):
+        def get_d_1_and_2(self, start_date, end_date):
+            return 29, 28
+
+    basis = Custom()
+    assert basis.get_day_count_factor(A, B) == 179 / 360
+    assert basis.get_time_fraction(A, [B, C]) == pytest.approx([179 / 360, 359 / 360])
+
+
+def test_icma_partial_boundaries_and_full_intermediate_periods():
+    d = date(2025, 2, 28)
+    start, end = date(2023, 12, 31), date(2024, 12, 31)
+    ctx = AccrualContext(2, reference_dates=(A, B, C, d))
+    tf = ActualActualICMA()
+    expected = (60 / 182 + 1 + 122 / 181) / 2
+    assert tf.get_time_fraction(start, end, context=ctx) == pytest.approx(expected)
+    assert tf.get_time_fraction(end, start, context=ctx) == pytest.approx(-expected)
+    assert tf.get_time_fraction(d, d, context=ctx) == 0

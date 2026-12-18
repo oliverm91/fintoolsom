@@ -34,8 +34,7 @@ def _zero_spread(index: InterestIndex) -> Rate:
     its basis is the index's own (``index.rate_convention``: linear Act/360 for SOFR
     or ICP, Act/365 for SONIA if defined so), linear Act/360 for an index without
     one. The value is zero either way: the convention matters to whatever moves the
-    spread later, such as a 1bp bump. Each call returns a new :class:`Rate`, so legs
-    never share one mutable spread.
+    spread later, such as a 1bp bump. Each call returns a new :class:`Rate`.
     """
     convention = getattr(index, "rate_convention", None)
     if convention is None:

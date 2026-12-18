@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from fintoolsom.rates.Rates import Rate
@@ -76,6 +76,12 @@ class FixedCoupon(SwapCoupon):
 
     def __post_init__(self):
         super().__post_init__()
+        if (
+            self.context is not None
+            and self.context.termination_date is None
+            and self.termination_date is not None
+        ):
+            self.context = replace(self.context, termination_date=self.termination_date)
         interest = self.rate.get_accrued_interest(
             self.residual,
             self.start_date,

@@ -57,3 +57,13 @@ def test_schedule_context_is_shared_by_curves_and_coupons():
     assert curve.get_forward_rate(
         A, B, US_BOND_YIELD, context=ctx
     ).rate == pytest.approx(y.rate)
+
+
+def test_fixed_coupon_preserves_termination_when_context_is_supplied():
+    from fintoolsom.dates import ThirtyE360ISDA
+
+    rate = Rate(RateConvention(Linear(), ThirtyE360ISDA()), 0.06)
+    ctx = AccrualContext(2, A, B)
+    coupon = FixedCoupon(100, 0, A, B, B, rate, context=ctx, termination_date=B)
+    assert coupon.flow == pytest.approx(6 * 179 / 360)
+    assert ctx.termination_date is None
