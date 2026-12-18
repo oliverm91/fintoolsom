@@ -360,8 +360,7 @@ class _Seeder:
             except KeyError:  # not enough fixings to imply today's rate
                 return _FixedSegments([self.t], []), _FLAT_GUESS
             effective = index.get_maturity(self.t)  # overnight: next business day.
-            annual = spot.copy()
-            annual.convert_rate_convention(RateConvention(), self.t, effective)
+            annual = spot.convert_to(RateConvention(), self.t, effective)
             return _FixedSegments([effective], [], spot), annual.rate
         if hasattr(history, "get_rate"):
             effective = index.calendar.add_business_days(

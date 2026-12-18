@@ -98,8 +98,13 @@ def test_rate_convention_str_and_copy():
 def test_rate_holds_its_value_in_rate():
     r = Rate(RateConvention(), 0.05)
     assert r.rate == 0.05
-    r.rate = 0.06
-    assert r.copy().rate == 0.06
+    with pytest.raises(AttributeError):
+        r.rate = 0.06
+    with pytest.raises(AttributeError):
+        r.rate_convention = lin_act360()
+    assert r.with_rate(0.06).rate == 0.06
+    assert r.bump_bps(-1).rate == pytest.approx(0.0499)
+    assert r.copy().rate == 0.05
     with pytest.raises(TypeError):
         Rate(lin_act360())
 
@@ -109,9 +114,9 @@ def test_rate_value_is_a_deprecated_alias():
     deprecated = r"Rate\.rate_value is deprecated; use Rate\.rate"
     with pytest.warns(DeprecationWarning, match=deprecated):
         assert r.rate_value == 0.05
-    with pytest.warns(DeprecationWarning, match=deprecated):
+    with pytest.raises((AttributeError, TypeError)):
         r.rate_value = 0.07
-    assert r.rate == 0.07
+    assert r.rate == 0.05
     with pytest.warns(DeprecationWarning, match="use Rate.rate instead"):
         assert Rate(RateConvention(), rate_value=0.04).rate == 0.04
     with pytest.raises(TypeError, match="not both"), pytest.warns(DeprecationWarning):
@@ -121,7 +126,7 @@ def test_rate_value_is_a_deprecated_alias():
 def test_rate_copy_is_independent_from_original():
     original = Rate(lin_act360(), 0.05)
     duplicate = original.copy()
-    duplicate.rate = 0.10
+    assert duplicate.with_rate(0.10).rate == 0.10
     with pytest.raises(AttributeError):
         duplicate.rate_convention.time_fraction = comp_act365().time_fraction
     assert original.rate == 0.05
@@ -164,10 +169,12 @@ def test_convert_rate_convention_keeps_the_wealth_factor_and_round_trips(
     r = Rate(_FACTORIES[source](), 0.045)
     wf = r.get_wealth_factor(start, end)
     to = _FACTORIES[target]()
-    r.convert_rate_convention(to, start, end)
+    original = r
+    r = r.convert_to(to, start, end)
+    assert original.rate_convention == _FACTORIES[source]()
     assert r.rate_convention is to
     assert r.get_wealth_factor(start, end) == pytest.approx(wf, rel=1e-14)
-    r.convert_rate_convention(_FACTORIES[source](), start, end)
+    r = r.convert_to(_FACTORIES[source](), start, end)
     assert r.rate == pytest.approx(0.045, rel=1e-12)
 
 
@@ -175,5 +182,5 @@ def test_convert_linear_to_compounded_matches_the_closed_form():
     start = date(2023, 10, 17)
     end = start + timedelta(days=25)
     r = Rate(lin_act360(), 0.03)
-    r.convert_rate_convention(comp_act365(), start, end)
+    r = r.convert_to(comp_act365(), start, end)
     assert r.rate == pytest.approx((1 + 0.03 * 25 / 360) ** (365 / 25) - 1)

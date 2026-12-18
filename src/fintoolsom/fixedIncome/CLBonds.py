@@ -504,7 +504,7 @@ class CLBond:
         tera = self.get_irr_from_present_value(
             self.start_date, 100.0, tera_rate_convention
         )
-        tera.rate = round(tera.rate, 6)
+        tera = tera.with_rate(round(tera.rate, 6))
         self.tera = tera
         return tera
 

@@ -31,6 +31,15 @@ Act/360. `CL_BOND_YIELD` is annual Act/365. `US_BOND_YIELD` and `USD_CORPORATE`
 are semiannual Act/Act ICMA and 30/360 Bond Basis respectively. `CONTINUOUS`
 uses Act/365. These are rate conventions, independent of settlement and payment rules.
 
+### Migrating mutable rates
+
+`Rate` and `RateConvention` are immutable. Replace `r.rate = y` with
+`r = r.with_rate(y)`, or use `r = r.bump_bps(1)` for one quoted basis point.
+Replace `r.convert_rate_convention(rc, start, end)` with
+`r = r.convert_to(rc, start, end)`. This preserves the wealth factor.
+To reinterpret the same number in a different convention use `Rate(rc, r.rate)`.
+The deprecated constructor keyword and read-only attribute `rate_value` still work.
+
 ## Curves
 
 `Curve` (`Curve.py`) is the base of everything a `Market` stores. Every curve can

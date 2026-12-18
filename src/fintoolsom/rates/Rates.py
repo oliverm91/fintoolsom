@@ -370,7 +370,7 @@ def _warn_rate_value() -> None:
     warnings.warn(_RATE_VALUE_DEPRECATION, DeprecationWarning, stacklevel=3)
 
 
-@dataclass(slots=True, init=False)
+@dataclass(slots=True, init=False, frozen=True)
 class Rate:
     """An interest rate value quoted in a rate convention.
 
@@ -408,19 +408,14 @@ class Rate:
             rate = rate_value
         if rate is None:
             raise TypeError("Rate() missing required argument: 'rate'.")
-        self.rate_convention = rate_convention
-        self.rate = rate
+        object.__setattr__(self, "rate_convention", rate_convention)
+        object.__setattr__(self, "rate", rate)
 
     @property
     def rate_value(self) -> float:
         """Deprecated alias of :attr:`rate`; emits a ``DeprecationWarning``."""
         _warn_rate_value()
         return self.rate
-
-    @rate_value.setter
-    def rate_value(self, value: float) -> None:
-        _warn_rate_value()
-        self.rate = value
 
     def __copy__(self) -> Self:
         return self.copy()
@@ -531,10 +526,3 @@ class Rate:
         return self.from_wealth_factor(
             rate_convention, wf, start_date, end_date, context=context
         )
-
-    def convert_rate_convention(
-        self, rate_convention: RateConvention, start_date: date, end_date: date
-    ):
-        converted = self.convert_to(rate_convention, start_date, end_date)
-        self.rate_convention = converted.rate_convention
-        self.rate = converted.rate
