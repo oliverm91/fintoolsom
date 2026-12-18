@@ -66,6 +66,8 @@ def test_fixed_leg_from_term_passes_its_termination_date_to_every_coupon():
     assert leg.end_dates[-1] == maturity
     assert {c.termination_date for c in leg.coupons} == {maturity}
     last = leg.coupons[-1]
+    assert last.context.termination_date == maturity
+    assert all(c.context is last.context for c in leg.coupons)
     expected = rate.get_accrued_interest(
         last.residual, last.start_date, maturity, maturity
     )

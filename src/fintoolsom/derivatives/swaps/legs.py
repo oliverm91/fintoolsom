@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import cast
 
@@ -340,6 +340,11 @@ class FixedLeg(SwapLeg):
         maturity = max(schedule)
         pay_dates = cls._payment_dates(schedule[1:], adj_convention, payment_lag)
         fx_dates = cls._fx_fixing_dates(pay_dates, adj_convention, fx_fixing_lag)
+        # One immutable schedule context serves every coupon on the leg.
+        if context is None:
+            context = AccrualContext(termination_date=maturity)
+        elif context.termination_date is None:
+            context = replace(context, termination_date=maturity)
         coupons = [
             FixedCoupon(
                 residual=notional,
