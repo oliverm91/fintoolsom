@@ -122,7 +122,8 @@ def test_rate_copy_is_independent_from_original():
     original = Rate(lin_act360(), 0.05)
     duplicate = original.copy()
     duplicate.rate = 0.10
-    duplicate.rate_convention.time_fraction_base = 365
+    with pytest.raises(AttributeError):
+        duplicate.rate_convention.time_fraction = comp_act365().time_fraction
     assert original.rate == 0.05
     assert original.rate_convention.time_fraction_base == 360
 

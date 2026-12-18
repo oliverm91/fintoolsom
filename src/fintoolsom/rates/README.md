@@ -18,6 +18,19 @@ annual rate y with m compounding periods the wealth factor is
 `get_df_derivative(y, tau)` and `get_df_second_derivative(y, tau)` differentiate
 the discount factor with respect to the decimal quote.
 
+`RateConvention(Linear(), Actual360())` and
+`RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)`
+are equivalent. Conventions are immutable. Use `rc.time_fraction` and
+`rc.compounding` for all conventions. The legacy day-count and base attributes
+only apply to fixed bases. `Rate.from_discount_factor`, `Rate.from_wealth_factor`
+and `rate.convert_to` accept a keyword `context` for schedule-based fractions.
+
+The presets in `rates.conventions` are also exported by `rates`. `CLP_DEPOSIT`
+is linear Act/30. `UF_DEPOSIT`, `USD_DEPOSIT`, `ICP` and `SOFR` are linear
+Act/360. `CL_BOND_YIELD` is annual Act/365. `US_BOND_YIELD` and `USD_CORPORATE`
+are semiannual Act/Act ICMA and 30/360 Bond Basis respectively. `CONTINUOUS`
+uses Act/365. These are rate conventions, independent of settlement and payment rules.
+
 ## Curves
 
 `Curve` (`Curve.py`) is the base of everything a `Market` stores. Every curve can

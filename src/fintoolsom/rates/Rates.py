@@ -5,7 +5,24 @@ from datetime import date
 from typing import Self
 import numpy as np
 
-from ..dates import DayCountConventionBase, ActualDayCountConvention
+from ..dates import (
+    AccrualContext,
+    ActualDayCountConvention,
+    DayCountConventionBase,
+    TimeFraction,
+    FixedBasis,
+    ActualFixed,
+    Actual30,
+    Actual360,
+    Actual364,
+    Actual365,
+    Actual36525,
+    Thirty360BondBasis,
+    Thirty360US,
+    ThirtyE360,
+    ThirtyE360ISDA,
+)
+from ..dates.time_fractions import DateArg
 
 
 class InterestConventionBase(ABC):
@@ -215,35 +232,135 @@ class Compounded(CompoundedInterestConvention):
         return "comp" if self.frequency == 1 else f"comp({self.frequency})"
 
 
-@dataclass(slots=True)
+_ACTUAL = {
+    tf.base: tf
+    for tf in (Actual30(), Actual360(), Actual364(), Actual365(), Actual36525())
+}
+_THIRTY = {
+    tf.day_count: tf
+    for tf in (Thirty360BondBasis(), Thirty360US(), ThirtyE360(), ThirtyE360ISDA())
+}
+_INTEREST = {
+    LinearInterestConvention: Linear(),
+    CompoundedInterestConvention: Compounded(),
+    ExponentialInterestConvention: Continuous(),
+}
+
+
+def _legacy_basis(day_count, base):
+    if not isinstance(day_count, type):
+        day_count = type(day_count)
+    if day_count is ActualDayCountConvention:
+        return _ACTUAL.get(base) or ActualFixed(base)
+    if base == 360 and day_count in _THIRTY:
+        return _THIRTY[day_count]
+    if not issubclass(day_count, DayCountConventionBase):
+        raise TypeError("Expected a day-count convention or time fraction.")
+    return FixedBasis(day_count, base)
+
+
+@dataclass(frozen=True, slots=True, init=False)
 class RateConvention:
-    interest_convention: InterestConventionBase = field(
-        default=CompoundedInterestConvention
+    """Compounding rule and time basis. The legacy (interest, day count, base)
+    constructor is equivalent to passing a fixed time fraction.
+    """
+
+    interest_convention: InterestConventionBase | type[InterestConventionBase] = field(
+        compare=False
     )
-    day_count_convention: DayCountConventionBase = field(
-        default=ActualDayCountConvention
-    )  # Replaced by time_fraction_convention: TimeFractionBase
-    time_fraction_base: int = field(default=365)  # Dissapears in next Update
+    time_fraction: TimeFraction
+    compounding: InterestConventionBase = field(init=False, repr=False)
+
+    def __init__(
+        self,
+        interest_convention=CompoundedInterestConvention,
+        day_count_convention=None,
+        time_fraction_base=None,
+        *,
+        time_fraction=None,
+    ):
+        if isinstance(day_count_convention, TimeFraction):
+            if time_fraction is not None:
+                raise TypeError("Specify time_fraction only once.")
+            time_fraction, day_count_convention = day_count_convention, None
+        if time_fraction is not None:
+            if day_count_convention is not None or time_fraction_base is not None:
+                raise TypeError(
+                    "A time fraction already defines its day count and basis."
+                )
+            if not isinstance(time_fraction, TimeFraction):
+                raise TypeError("Expected a TimeFraction instance.")
+        else:
+            time_fraction = _legacy_basis(
+                day_count_convention or ActualDayCountConvention,
+                365 if time_fraction_base is None else time_fraction_base,
+            )
+        rule = interest_convention
+        if isinstance(rule, type):
+            rule = _INTEREST.get(rule) or rule()
+        elif type(rule) in _INTEREST:
+            rule = _INTEREST[type(rule)]
+        if not isinstance(rule, InterestConventionBase):
+            raise TypeError("Expected an interest convention.")
+        object.__setattr__(self, "interest_convention", interest_convention)
+        object.__setattr__(self, "compounding", rule)
+        object.__setattr__(self, "time_fraction", time_fraction)
+
+    @property
+    def day_count_convention(self):
+        """Legacy accessor for fixed bases."""
+        return self.time_fraction.day_count
+
+    @property
+    def time_fraction_base(self):
+        """Legacy accessor for fixed bases."""
+        return self.time_fraction.base
+
+    def get_time_fraction(
+        self,
+        start_date: DateArg,
+        end_date: DateArg,
+        *,
+        context: AccrualContext | None = None,
+    ):
+        return self.time_fraction.get_time_fraction(
+            start_date, end_date, context=context
+        )
+
+    def get_wealth_factor(self, rate, start_date, end_date, *, context=None):
+        return self.compounding.get_wf_from_rate(
+            rate, self.get_time_fraction(start_date, end_date, context=context)
+        )
+
+    def get_discount_factor(self, rate, start_date, end_date, *, context=None):
+        return self.compounding.get_df_from_rate(
+            rate, self.get_time_fraction(start_date, end_date, context=context)
+        )
+
+    def get_rate_from_df(self, df, start_date, end_date, *, context=None):
+        return self.compounding.get_rate_from_df(
+            df, self.get_time_fraction(start_date, end_date, context=context)
+        )
+
+    def get_rate_from_wf(self, wf, start_date, end_date, *, context=None):
+        return self.compounding.get_rate_from_wf(
+            wf, self.get_time_fraction(start_date, end_date, context=context)
+        )
 
     def __copy__(self) -> Self:
         return self.copy()
 
     def copy(self) -> Self:
-        return RateConvention(
-            interest_convention=self.interest_convention,
-            day_count_convention=self.day_count_convention,
-            time_fraction_base=self.time_fraction_base,
-        )
+        return RateConvention(self.interest_convention, self.time_fraction)
 
-    def __str__(self) -> str:
-        # The conventions are classes: str() of a class ignores its __str__ classmethod.
-        return (
-            self.interest_convention.__str__()
-            + "/"
-            + self.day_count_convention.__str__()
-            + "/"
-            + str(self.time_fraction_base)
+    def __str__(self):
+        tf = self.time_fraction
+        basis = (
+            f"{tf.day_count.__str__()}/{tf.base}"
+            if isinstance(tf, FixedBasis)
+            else type(tf).__name__
         )
+        return f"{self.compounding}/{basis}"
 
 
 _RATE_VALUE_DEPRECATION = "Rate.rate_value is deprecated; use Rate.rate instead."
@@ -311,56 +428,113 @@ class Rate:
     def copy(self) -> Self:
         return Rate(self.rate_convention.copy(), self.rate)
 
+    @classmethod
+    def from_discount_factor(
+        cls,
+        rate_convention: RateConvention,
+        df: float,
+        start_date: date,
+        end_date: date,
+        *,
+        context=None,
+    ) -> Self:
+        value = rate_convention.get_rate_from_df(
+            df, start_date, end_date, context=context
+        )
+        return cls(rate_convention, float(value))
+
+    @classmethod
+    def from_wealth_factor(
+        cls,
+        rate_convention: RateConvention,
+        wf: float,
+        start_date: date,
+        end_date: date,
+        *,
+        context=None,
+    ) -> Self:
+        value = rate_convention.get_rate_from_wf(
+            wf, start_date, end_date, context=context
+        )
+        return cls(rate_convention, float(value))
+
+    @staticmethod
+    def _context(termination_date, context):
+        if termination_date is None:
+            return context
+        if context is not None:
+            raise TypeError("Pass termination_date within context or separately.")
+        return AccrualContext(termination_date=termination_date)
+
     def get_wealth_factor(
         self,
-        start_date: date | list[date],
-        end_date: date | list[date],
+        start_date: DateArg,
+        end_date: DateArg,
         termination_date: date | None = None,
+        *,
+        context: AccrualContext | None = None,
     ) -> float | np.ndarray:
-        """Wealth factor from `start_date` to `end_date`.
-
-        `termination_date` is the schedule's last date, for day counts with a rule
-        for it (30E/360 ISDA keeps an end on the last of February that is it).
-        """
-        tfb = self.rate_convention.time_fraction_base
-        dcc = self.rate_convention.day_count_convention
-        if termination_date is None:
-            tf = dcc.get_time_fraction(start_date, end_date, tfb)
-        else:
-            tf = dcc.get_time_fraction(
-                start_date, end_date, tfb, termination_date=termination_date
-            )
-        return self.rate_convention.interest_convention.get_wf_from_rate(self.rate, tf)
+        return self.rate_convention.get_wealth_factor(
+            self.rate,
+            start_date,
+            end_date,
+            context=self._context(termination_date, context),
+        )
 
     def get_discount_factor(
         self,
-        start_date: date | list[date],
-        end_date: date | list[date],
+        start_date: DateArg,
+        end_date: DateArg,
         termination_date: date | None = None,
+        *,
+        context: AccrualContext | None = None,
     ) -> float | np.ndarray:
-        wf = self.get_wealth_factor(start_date, end_date, termination_date)
-        df = 1 / wf
-        return df
+        return self.rate_convention.get_discount_factor(
+            self.rate,
+            start_date,
+            end_date,
+            context=self._context(termination_date, context),
+        )
 
     def get_accrued_interest(
         self,
         n: float | np.ndarray,
-        start_date: date | list[date],
-        end_date: date | list[date],
+        start_date: DateArg,
+        end_date: DateArg,
         termination_date: date | None = None,
+        *,
+        context: AccrualContext | None = None,
     ) -> float | np.ndarray:
-        wf = self.get_wealth_factor(start_date, end_date, termination_date)
-        interest = n * (wf - 1)
-        return interest
+        return n * (
+            self.get_wealth_factor(
+                start_date, end_date, termination_date, context=context
+            )
+            - 1
+        )
+
+    def with_rate(self, rate: float) -> Self:
+        return type(self)(self.rate_convention, rate)
+
+    def bump_bps(self, bps: float) -> Self:
+        return self.with_rate(self.rate + bps / 10_000)
+
+    def convert_to(
+        self,
+        rate_convention: RateConvention,
+        start_date: date,
+        end_date: date,
+        *,
+        context=None,
+    ) -> Self:
+        """Return an equivalent rate preserving the wealth factor over this period."""
+        wf = self.get_wealth_factor(start_date, end_date, context=context)
+        return self.from_wealth_factor(
+            rate_convention, wf, start_date, end_date, context=context
+        )
 
     def convert_rate_convention(
         self, rate_convention: RateConvention, start_date: date, end_date: date
     ):
-        current_wf = self.get_wealth_factor(start_date, end_date)
-        self.rate_convention = rate_convention
-        new_tf = self.rate_convention.day_count_convention.get_time_fraction(
-            start_date, end_date, self.rate_convention.time_fraction_base
-        )
-        self.rate = self.rate_convention.interest_convention.get_rate_from_wf(
-            current_wf, new_tf
-        )
+        converted = self.convert_to(rate_convention, start_date, end_date)
+        self.rate_convention = converted.rate_convention
+        self.rate = converted.rate
