@@ -33,6 +33,9 @@ class CLBond(Bond):
             tera=self.tera,
         )
 
+    def get_accrued_interest(self, date: date, rate: Rate = None) -> float:
+        return self.coupons.get_accrued_interest(date, rate)
+
     def calculate_tera(self) -> Rate:
         """
         Calculates the TERA of the Chilean bond.

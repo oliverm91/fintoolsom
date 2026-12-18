@@ -4,7 +4,7 @@ from datetime import date
 from typing import Self
 
 import numpy as np
-from scipy.optimize import newton
+from scipy.optimize import brentq, newton
 
 from .. import dates, rates
 from ..rates import (
@@ -33,7 +33,11 @@ class Bond(ABC):
             raise TypeError(f"coupons must be of type Coupons. Got {type(coupons)}")
         if not isinstance(currency, str):
             raise TypeError(f"currency must be of type str. Got {type(currency)}")
-        if not isinstance(notional, (int, float)) or notional <= 0:
+        if (
+            not isinstance(notional, (int, float))
+            or not np.isfinite(notional)
+            or notional <= 0
+        ):
             raise ValueError(f"notional must be a positive number. Got {notional}")
 
         # Everything is calculated on base 100, then scaled to `notional`. The bond
@@ -48,6 +52,7 @@ class Bond(ABC):
         self.flows_amount = self.coupons.get_flows()
 
         self.irr_default_convention = irr_default_convention
+        self.yield_context: dates.AccrualContext | None = None
 
     @abstractmethod
     def copy(self) -> Self:
@@ -62,16 +67,12 @@ class Bond(ABC):
         """
         return max(self.end_dates)
 
-    def get_accrued_interest(self, date: date, rate: Rate = None) -> float:
-        accrued_interest = self.coupons.get_accrued_interest(date, rate)
-        return accrued_interest
-
     def get_yield_time_fractions(
         self, date: date, convention: RateConvention
     ) -> np.ndarray:
         """Discount times for the remaining cash flows in the quote convention."""
         return convention.get_time_fraction(
-            date, self.coupons.get_remaining_end_dates(date)
+            date, self.coupons.get_remaining_end_dates(date), context=self.yield_context
         )
 
     def get_flow_discount_factors(self, date: date, irr: Rate) -> np.ndarray:
@@ -87,23 +88,22 @@ class Bond(ABC):
         """PV of future cash flows per 100 of original principal."""
         return float(self.get_flows_pv(date, irr).sum())
 
+    def _curve_value_date(self, settlement: date, curve: rates.Curve) -> date:
+        """Preserve the historical curve-date convention for Chilean bonds."""
+        return curve.curve_date
+
+    def _curve_dfs(
+        self, settlement: date, curve: rates.Curve, payments: list[date]
+    ) -> np.ndarray:
+        origin = self._curve_value_date(settlement, curve)
+        dfs = curve.get_dfs(payments)
+        return dfs if origin == curve.curve_date else dfs / curve.get_df(origin)
+
     def get_present_value_zc(self, date: date, zc_curve: rates.Curve) -> float:
-        """
-        Returns present value discounting the remaining flows on a curve.
-        ----------
-            date (date): date at which the present value is calculated.
-            zc_curve (Curve): curve to discount bond flows (e.g. a PillarCurve), from
-                its curve date.
-        ----
-        Returns:
-        ----
-            present_value (float): present value of the bond at the given date.
-        """
-        remaining_end_dates = self.coupons.get_remaining_end_dates(date)
-        remaining_flows = self.coupons.get_remaining_flows(date)
-        flows_pv = zc_curve.get_dfs(remaining_end_dates) * remaining_flows
-        pv = flows_pv.sum()
-        return pv
+        """Discount future payments to the market convention's value date."""
+        payments = self.coupons.get_remaining_end_dates(date)
+        dfs = self._curve_dfs(date, zc_curve, payments)
+        return float((dfs * self.coupons.get_remaining_flows(date)).sum())
 
     def get_z_spread(
         self,
@@ -132,7 +132,8 @@ class Bond(ABC):
         irr_value = self.get_present_value(date, irr)
         remaining_end_dates = self.coupons.get_remaining_end_dates(date)
         remaining_flows = self.coupons.get_remaining_flows(date)
-        base_dfs = zc_curve.get_dfs(remaining_end_dates)
+        origin = self._curve_value_date(date, zc_curve)
+        base_dfs = self._curve_dfs(date, zc_curve, remaining_end_dates)
         base_pvs = base_dfs * remaining_flows
         if initial_guess is None:
             current_zc_value = float(base_pvs.sum())
@@ -151,14 +152,20 @@ class Bond(ABC):
                 is rates.InterpolationMethod.HermiteCubicSpline
                 or (
                     zc_curve.spot_rate is not None
-                    and any(d < zc_curve.knot_dates[0] for d in remaining_end_dates)
+                    and (
+                        (
+                            origin != zc_curve.curve_date
+                            and origin < zc_curve.knot_dates[0]
+                        )
+                        or any(d < zc_curve.knot_dates[0] for d in remaining_end_dates)
+                    )
                 )
             )
         )
         if use_fast_path:
             taus = (
                 np.array(
-                    [(d - zc_curve.curve_date).days for d in remaining_end_dates],
+                    [(d - origin).days for d in remaining_end_dates],
                     dtype=float,
                 )
                 / 365.0
@@ -185,7 +192,12 @@ class Bond(ABC):
         def bp_bump_curve_value(bp_bump: float) -> float:
             bumped = zc_curve.parallel_bump_bps(float(bp_bump))
             return (
-                float((bumped.get_dfs(remaining_end_dates) * remaining_flows).sum())
+                float(
+                    (
+                        self._curve_dfs(date, bumped, remaining_end_dates)
+                        * remaining_flows
+                    ).sum()
+                )
                 - irr_value
             )
 
@@ -196,7 +208,7 @@ class Bond(ABC):
         self,
         date: date,
         present_value: float,
-        irr_rate_convention: RateConvention,
+        irr_rate_convention: RateConvention | None = None,
         initial_guess: float = None,
     ) -> Rate:
         """
@@ -212,27 +224,64 @@ class Bond(ABC):
         ----
             irr (Rate): The internal rate of return of the bond.
         """
-        irr_initial_guess = (
-            self.accrue_rate.rate if initial_guess is None else initial_guess
-        )
+        convention = irr_rate_convention or self.irr_default_convention
+        times = self.get_yield_time_fractions(date, convention)
+        flows = self.coupons.get_remaining_flows(date)
+        if not len(flows) or not np.any(times > 0):
+            raise ValueError("No future discounted flows for this settlement date.")
+        if not np.isfinite(present_value) or present_value <= 0:
+            raise ValueError("Present value must be positive and finite.")
+        guess = self.accrue_rate.rate if initial_guess is None else initial_guess
+        rule = convention.compounding
 
-        def objective_function(irr_value: float) -> float:
+        def objective(y):
             return (
-                self.get_present_value(date, Rate(irr_rate_convention, irr_value))
-                - present_value
+                float((flows * rule.get_df_from_rate(y, times)).sum()) - present_value
             )
 
-        irr_value = newton(
-            objective_function, x0=irr_initial_guess, tol=1e-8, maxiter=100
-        )
-        irr = rates.Rate(irr_rate_convention, irr_value)
-        return irr
+        # Keep the fast secant iteration for ordinary quotes. A large premium
+        # can send a trial yield outside the domain of the discount function.
+        lower = -np.inf
+        if isinstance(rule, rates.Compounded):
+            lower = -rule.frequency
+        elif isinstance(rule, rates.Linear):
+            lower = -1 / times.max()
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                y = newton(objective, x0=guess, tol=1e-12, maxiter=100)
+                if (
+                    y > lower
+                    and np.isfinite(y)
+                    and abs(objective(y)) <= 1e-10 * present_value
+                ):
+                    return Rate(convention, float(y))
+        except (ValueError, RuntimeError, FloatingPointError):
+            pass
+
+        # Bracket a root from zero without crossing the lower bound.
+        sign = np.sign(objective(0.0))
+        if not sign:
+            return Rate(convention, 0.0)
+        trial = 0.05 * sign
+        with np.errstate(over="ignore", under="ignore", divide="ignore"):
+            for _ in range(100):
+                if trial <= lower:
+                    trial = np.nextafter(lower, 0.0)
+                if sign * objective(trial) <= 0:
+                    return Rate(
+                        convention,
+                        brentq(objective, min(0.0, trial), max(0.0, trial), xtol=1e-14),
+                    )
+                if trial == np.nextafter(lower, 0.0):
+                    break
+                trial *= 2
+        raise ValueError("Could not bracket a yield for the supplied value.")
 
     def get_irr_with_zcc(
         self,
         date: date,
         zero_coupon_curve: rates.Curve,
-        irr_rate_convention: RateConvention,
+        irr_rate_convention: RateConvention | None = None,
         initial_guess: float = None,
     ) -> Rate:
         """

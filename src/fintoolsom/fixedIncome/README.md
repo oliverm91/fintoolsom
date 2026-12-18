@@ -1,12 +1,15 @@
 # fintoolsom.fixedIncome
 
-Chilean bonds, deposits and a generic IRR solver.
+Chilean and international bonds, deposits and a generic IRR solver.
 
 ## Contents
 
 | Name | What it is |
 |---|---|
 | `Bond` | Shared cash flows, IRR, curve valuation, z-spread, duration, DV01 and convexity. |
+| `InternationalBond` | Clean price, dirty price, yield, PV and settlement amount. |
+| `BondYieldConvention` | Yield convention, nominal coupon frequency and optional reference dates. |
+| `BondValuation` | Immutable result of `InternationalBond.valuate`. |
 | `CLBond` | Chilean bond defined by its coupon table. Valued on base 100, then scaled to `notional`. |
 | `Coupons`, `Coupon` | Coupon table: amortization, interest, residual, dates and the accrual `RateConvention`. |
 | `Deposit` | Chilean time deposit (single payment): value, DV01 and duration at a given rate. |
@@ -16,6 +19,61 @@ Chilean bonds, deposits and a generic IRR solver.
 The defaults are linear Act/30 for CLP and Act/360 for UF (CLF) and USD.
 DV01 is the derivative per bp of the quoted rate, monthly for a CLP deposit.
 Duration remains in years. `Coupon` accepts a keyword `context` for schedule-based accruals.
+
+## InternationalBond
+
+```python
+from datetime import date
+
+from fintoolsom.fixedIncome import Coupon, Coupons, InternationalBond
+from fintoolsom.rates import Rate, US_BOND_YIELD, USD_DEPOSIT
+
+start, mid, end = date(2024, 1, 1), date(2024, 7, 1), date(2025, 1, 1)
+coupons = Coupons([
+    Coupon(0, 3, 100, start, mid, USD_DEPOSIT),
+    Coupon(100, 3, 100, mid, end, USD_DEPOSIT),
+])
+bond = InternationalBond(coupons, "usd", 1_000_000, yield_convention=US_BOND_YIELD)
+t = date(2024, 4, 1)
+v = bond.valuate(t, clean_price=100)
+assert v.accrued_interest == 1.5
+assert v.dirty_price == 101.5
+assert v.amount == 1_015_000
+w = bond.valuate(t, amount=v.amount)
+quoted = bond.valuate(t, irr=Rate(US_BOND_YIELD, 0.05))
+```
+
+Pass exactly one of `clean_price`, `dirty_price`, `irr`, `present_value` or
+`amount`. The input `irr` is a decimal `Rate` in the bond's yield convention.
+All five fields and accrued interest are available on the result. The date is
+settlement, from issue inclusive to maturity exclusive. A payment on settlement
+has already been made. Prices and amounts are unrounded.
+
+- Clean and dirty prices and accrued interest are per 100 outstanding.
+  Dirty price equals clean price plus the accrued portion of the current
+  contractual coupon, measured with its accrual day count.
+- Present value is per 100 of **original** principal, so after an amortization
+  the dirty price is PV divided by the fraction of principal outstanding.
+  The cash amount is `present_value * notional / 100 * fx`. FX defaults to 1.
+- Direct conversions such as `get_amount_from_clean_price(t, price)` and
+  `get_dirty_price_from_amount(t, amount)` skip the yield calculation.
+  `get_clean_price(t, irr)` and `get_dirty_price(t, irr)` discount the flows.
+  `get_irr_from_clean_price` and `get_irr_from_dirty_price` invert them.
+- `get_present_value_zc` discounts to settlement for international bonds.
+  For `CLBond` it retains the original curve date as the discount origin.
+
+The default yield is nominal semiannual Act/Act ICMA. For a different market,
+pass e.g. `USD_CORPORATE` for semiannual 30/360 Bond Basis. The coupon's
+accrual convention is independent. For a plain `RateConvention`, the nominal
+schedule uses the compounding frequency (twice yearly for continuous or
+linear rates). `BondYieldConvention(rate_convention, frequency=2,
+reference_dates=...)` sets it independently. Without explicit dates the
+schedule rolls backward by whole months from maturity. Supply the complete
+nominal boundaries for other roll rules or irregular final periods, including
+any nominal boundaries outside the actual coupon period. Coupon periods must
+be contiguous. This is a periodic yield model with proportional accrual.
+Special auction formulas, ex-coupon windows and separate payment lags are
+outside this model.
 
 ## CLBond
 
@@ -54,5 +112,5 @@ get_irr(flows, dates, valuation_date=date(2024, 1, 2), pv=100.0)  # about 0.05
 - **Strings, not `Currency`.** Currencies are plain strings here (stored
   lowercased), not `fintoolsom.market.Currency` objects.
 - **Calibration input.** `models.NelsonSiegel` and `models.NelsonSiegelSvensson`
-  `calibrate_from_bonds` take a list of `(CLBond, Rate)` pairs, and return per bond
+  `calibrate_from_bonds` take a list of `(Bond, Rate)` pairs, and return per bond
   its `get_duration_from_curve` on the fitted curve and its IRR error in bp.

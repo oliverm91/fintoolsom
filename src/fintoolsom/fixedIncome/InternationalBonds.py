@@ -1,0 +1,276 @@
+"""Clean and dirty prices per 100 outstanding, with settlement-date yields."""
+
+from dataclasses import dataclass
+from datetime import date
+from math import isfinite
+from typing import Self
+
+from ..dates import AccrualContext, Tenor
+from ..rates import US_BOND_YIELD, Compounded, Curve, Rate, RateConvention
+from .Bonds import Bond
+from .Coupons import Coupon, Coupons
+
+
+@dataclass(frozen=True, slots=True)
+class BondYieldConvention:
+    """Yield basis and nominal coupon schedule, independent of compounding."""
+
+    rate_convention: RateConvention = US_BOND_YIELD
+    frequency: int = 2
+    reference_dates: tuple[date, ...] = ()
+
+    def __post_init__(self):
+        if not isinstance(self.rate_convention, RateConvention):
+            raise TypeError("Expected a RateConvention.")
+        context = AccrualContext(self.frequency, reference_dates=self.reference_dates)
+        if self.frequency is None or (not context.boundaries and 12 % self.frequency):
+            raise ValueError("Supply reference_dates for a non-monthly schedule.")
+        object.__setattr__(self, "reference_dates", context.boundaries)
+
+    def get_context(self, start: date, maturity: date) -> AccrualContext:
+        refs = self.reference_dates
+        if not refs:
+            # Anchor each date to maturity to avoid drift after short months.
+            step = Tenor(f"{12 // self.frequency}m")
+            backwards = [maturity]
+            while backwards[-1] > start:
+                backwards.append(
+                    step.get_unadjusted_maturity(
+                        maturity, forward=False, periods=len(backwards)
+                    )
+                )
+            refs = tuple(reversed(backwards))
+        if refs[0] > start or refs[-1] < maturity:
+            raise ValueError("Reference dates must cover the life of the bond.")
+        return AccrualContext(
+            self.frequency, termination_date=maturity, reference_dates=refs
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BondValuation:
+    """Prices and accrued per 100 outstanding, PV per 100 original, amount in cash."""
+
+    clean_price: float
+    dirty_price: float
+    accrued_interest: float
+    present_value: float
+    amount: float
+    irr: Rate
+
+
+def _positive(value: float, name: str) -> float:
+    if not isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be positive and finite.")
+    return float(value)
+
+
+class InternationalBond(Bond):
+    """Fixed cash flows with proportional coupon accrual and unrounded prices."""
+
+    def __init__(
+        self,
+        coupons: Coupons,
+        currency: str,
+        notional: float,
+        yield_convention: BondYieldConvention | RateConvention = US_BOND_YIELD,
+    ):
+        if isinstance(yield_convention, RateConvention):
+            rule = yield_convention.compounding
+            frequency = rule.frequency if isinstance(rule, Compounded) else 2
+            yield_convention = BondYieldConvention(yield_convention, frequency)
+        if not isinstance(yield_convention, BondYieldConvention):
+            raise TypeError("Expected a BondYieldConvention or RateConvention.")
+        self.yield_convention = yield_convention
+        super().__init__(coupons, currency, notional, yield_convention.rate_convention)
+        table = self.coupons.coupons
+        if any(a.end_date != b.start_date for a, b in zip(table, table[1:])):
+            raise ValueError("Coupon periods must be contiguous.")
+        self.yield_context = yield_convention.get_context(
+            self.start_date, self.get_maturity_date()
+        )
+
+    def copy(self) -> Self:
+        return type(self)(
+            self.coupons, self.currency, self.notional, self.yield_convention
+        )
+
+    def _current(self, date: date) -> Coupon:
+        coupon = self.coupons.get_current_coupon(date)
+        if coupon is None:
+            raise ValueError(
+                "Settlement must be on or after issue and before maturity."
+            )
+        return coupon
+
+    def _curve_value_date(self, settlement: date, curve: Curve) -> date:
+        self._current(settlement)
+        return settlement
+
+    def get_yield_time_fractions(self, date: date, convention: RateConvention):
+        self._current(date)
+        return super().get_yield_time_fractions(date, convention)
+
+    def get_accrued_interest(self, date: date) -> float:
+        """Contractual interest accrued per 100 of the outstanding balance."""
+        coupon = self._current(date)
+        if date == coupon.start_date or not coupon.interest:
+            return 0.0
+        context = coupon.context or self.yield_context
+        fraction = coupon.accrue_rate_convention.get_time_fraction
+        elapsed = fraction(coupon.start_date, date, context=context)
+        full = fraction(coupon.start_date, coupon.end_date, context=context)
+        return 100 * coupon.interest / coupon.residual * elapsed / full
+
+    def get_dirty_price_from_clean_price(self, date: date, clean_price: float) -> float:
+        return _positive(clean_price + self.get_accrued_interest(date), "Dirty price")
+
+    def get_clean_price_from_dirty_price(self, date: date, dirty_price: float) -> float:
+        return _positive(dirty_price, "Dirty price") - self.get_accrued_interest(date)
+
+    def get_present_value_from_dirty_price(
+        self, date: date, dirty_price: float
+    ) -> float:
+        return (
+            _positive(dirty_price, "Dirty price") * self._current(date).residual / 100
+        )
+
+    def get_present_value_from_clean_price(
+        self, date: date, clean_price: float
+    ) -> float:
+        dirty = self.get_dirty_price_from_clean_price(date, clean_price)
+        return self.get_present_value_from_dirty_price(date, dirty)
+
+    def get_dirty_price_from_present_value(
+        self, date: date, present_value: float
+    ) -> float:
+        return (
+            _positive(present_value, "Present value")
+            * 100
+            / self._current(date).residual
+        )
+
+    def get_clean_price_from_present_value(
+        self, date: date, present_value: float
+    ) -> float:
+        dirty = self.get_dirty_price_from_present_value(date, present_value)
+        return self.get_clean_price_from_dirty_price(date, dirty)
+
+    def get_dirty_price(self, date: date, irr: Rate) -> float:
+        return self.get_dirty_price_from_present_value(
+            date, self.get_present_value(date, irr)
+        )
+
+    def get_clean_price(self, date: date, irr: Rate) -> float:
+        return self.get_clean_price_from_dirty_price(
+            date, self.get_dirty_price(date, irr)
+        )
+
+    def get_irr_from_dirty_price(self, date: date, dirty_price: float) -> Rate:
+        return self.get_irr_from_present_value(
+            date, self.get_present_value_from_dirty_price(date, dirty_price)
+        )
+
+    def get_irr_from_clean_price(self, date: date, clean_price: float) -> Rate:
+        return self.get_irr_from_present_value(
+            date, self.get_present_value_from_clean_price(date, clean_price)
+        )
+
+    def get_amount_from_present_value(
+        self, present_value: float, fx: float = 1.0
+    ) -> float:
+        return (
+            _positive(present_value, "Present value")
+            * self.notional
+            / 100
+            * _positive(fx, "FX")
+        )
+
+    def get_present_value_from_amount(self, amount: float, fx: float = 1.0) -> float:
+        return _positive(amount, "Amount") * 100 / self.notional / _positive(fx, "FX")
+
+    def get_amount_value(self, date: date, irr: Rate, fx: float = 1.0) -> float:
+        return self.get_amount_from_present_value(self.get_present_value(date, irr), fx)
+
+    def get_amount_from_dirty_price(
+        self, date: date, dirty_price: float, fx: float = 1.0
+    ) -> float:
+        return self.get_amount_from_present_value(
+            self.get_present_value_from_dirty_price(date, dirty_price), fx
+        )
+
+    def get_amount_from_clean_price(
+        self, date: date, clean_price: float, fx: float = 1.0
+    ) -> float:
+        return self.get_amount_from_present_value(
+            self.get_present_value_from_clean_price(date, clean_price), fx
+        )
+
+    def get_dirty_price_from_amount(
+        self, date: date, amount: float, fx: float = 1.0
+    ) -> float:
+        return self.get_dirty_price_from_present_value(
+            date, self.get_present_value_from_amount(amount, fx)
+        )
+
+    def get_clean_price_from_amount(
+        self, date: date, amount: float, fx: float = 1.0
+    ) -> float:
+        return self.get_clean_price_from_present_value(
+            date, self.get_present_value_from_amount(amount, fx)
+        )
+
+    def get_irr_from_amount(
+        self,
+        date: date,
+        amount: float,
+        irr_rate_convention: RateConvention | None = None,
+        fx: float = 1.0,
+    ) -> Rate:
+        return self.get_irr_from_present_value(
+            date, self.get_present_value_from_amount(amount, fx), irr_rate_convention
+        )
+
+    def valuate(
+        self,
+        date: date,
+        *,
+        clean_price: float | None = None,
+        dirty_price: float | None = None,
+        irr: Rate | None = None,
+        present_value: float | None = None,
+        amount: float | None = None,
+        fx: float = 1.0,
+    ) -> BondValuation:
+        """Resolve exactly one quote. FX scales the settlement amount only."""
+        if (
+            sum(
+                x is not None
+                for x in (clean_price, dirty_price, irr, present_value, amount)
+            )
+            != 1
+        ):
+            raise ValueError(
+                "Provide exactly one of clean_price, dirty_price, irr, present_value or amount."
+            )
+        accrued = self.get_accrued_interest(date)
+        if irr is not None:
+            if not isinstance(irr, Rate):
+                raise TypeError("irr must be a Rate.")
+            if irr.rate_convention != self.irr_default_convention:
+                raise ValueError("The yield must use the bond's yield convention.")
+            present_value = self.get_present_value(date, irr)
+        elif amount is not None:
+            present_value = self.get_present_value_from_amount(amount, fx)
+        elif clean_price is not None:
+            dirty_price = clean_price + accrued
+        if dirty_price is None:
+            dirty_price = self.get_dirty_price_from_present_value(date, present_value)
+        else:
+            present_value = self.get_present_value_from_dirty_price(date, dirty_price)
+        amount = self.get_amount_from_present_value(present_value, fx)
+        if irr is None:
+            irr = self.get_irr_from_present_value(date, present_value)
+        return BondValuation(
+            dirty_price - accrued, dirty_price, accrued, present_value, amount, irr
+        )
