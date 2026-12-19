@@ -44,7 +44,7 @@ Five boundaries define four periods. The first boundary is the start of accrual.
 
 A dealer quotes 5% simple Act/360. Your reporting system stores continuous Act/365 rates. For a 180-day deposit, preserve the payment due at maturity. Merely relabeling 5% changes today's value.
 
-`Rate` takes a convention first and a decimal second. `convert_to` returns a new rate for the given pair of dates. See the [preset conventions](../methodology.md#rate-conventions).
+`Rate` takes a convention first and a decimal second. `convert_to` returns a new rate for the given pair of dates. See the [preset conventions](../methodology/rates.md).
 
 ```{code-cell} python
 from fintoolsom.rates import CONTINUOUS, USD_DEPOSIT, Rate

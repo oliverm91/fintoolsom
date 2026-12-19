@@ -55,7 +55,7 @@ amounts at the market date. Contractual payments on settlement are excluded.
 A `CLBond` quoted on an ICMA basis uses nominal dates rolled back from
 maturity with the compounding frequency (semiannual for `US_BOND_YIELD`).
 
-After running `notebooks/main.py`, the following example prices a five-year
+After running `market_checks/main.py`, the following example prices a five-year
 USD bullet with a 5% annual coupon paid semiannually.
 
 ```python
@@ -143,7 +143,7 @@ outside this model.
 
 ## Floating and mixed bonds
 
-This example uses the SOFR index, market and date built by `notebooks/main.py`.
+This example uses the SOFR index, market and date built by `market_checks/main.py`.
 The contractual coupon pays compounded SOFR plus 150 bp each quarter.
 `SOFR_CONVENTION` is the linear Act/360 convention of the spread. The index
 `sofr` selects the history and projection curve.

@@ -1,6 +1,6 @@
 """End-to-end test of the independent-basis projection bootstrap.
 
-The notebook data is all OIS self-discounted (aliased), so it never exercises the
+The sample market data is all OIS self-discounted (aliased), so it never exercises the
 real forward-rate solve. Here a synthetic Term index (TERM3M in USD) is projected
 over a prebuilt SOFR discount curve: fixed-vs-TERM3M swaps collateralised in SOFR
 pin the TERM3M projection. After the bootstrap every swap must reprice to par.

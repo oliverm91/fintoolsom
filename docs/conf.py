@@ -2,7 +2,6 @@
 
 import json
 import re
-import sys
 from importlib.metadata import version as package_version
 from pathlib import Path
 from urllib.parse import urljoin
@@ -22,7 +21,6 @@ exclude_patterns = [
     "_build",
     "README.md",
     "**.ipynb_checkpoints",
-    "curve-redesign-plan.md",
 ]
 myst_enable_extensions = ["dollarmath", "colon_fence", "deflist"]
 myst_heading_anchors = 3
@@ -73,7 +71,7 @@ def export_examples(app, exception):
     output = Path(app.outdir) / "_static" / "notebooks"
     output.mkdir(parents=True, exist_ok=True)
     for name in app.env.found_docs:
-        if name != "start" and not name.startswith("recipes/"):
+        if name not in {"start", "methodology/uf"} and not name.startswith("recipes/"):
             continue
         source = Path(app.outdir).parent / "jupyter_execute" / f"{name}.ipynb"
         book = json.loads(source.read_text(encoding="utf-8"))
@@ -105,42 +103,4 @@ def setup(app):
 
 def render_home(app, pagename, templatename, context, doctree):
     if pagename == "index":
-        context["snapshot"] = market_snapshot()
         return "home.html"
-
-
-def market_snapshot():
-    """Sample the same calibrated curves as the USD/CLP cookbook."""
-    from contextlib import redirect_stdout
-    from io import StringIO
-    from runpy import run_path
-    from warnings import catch_warnings, simplefilter
-
-    from dateutil.relativedelta import relativedelta
-
-    from fintoolsom.curve_builder import RedundantQuoteWarning
-    from fintoolsom.rates import CONTINUOUS
-
-    script = Path(__file__).resolve().parents[1] / "notebooks" / "main.py"
-    original_path = sys.path.copy()
-    try:
-        with redirect_stdout(StringIO()), catch_warnings():
-            simplefilter("ignore", RedundantQuoteWarning)
-            data = run_path(str(script))
-    finally:
-        sys.path[:] = original_path
-    market = data["market"]
-    curves = [
-        market.get_index_curve(data["icp"]),
-        market.get_index_curve(data["sofr"]),
-        market.get_discount_curve(data["usd"]),
-    ]
-    dates = [market.t + relativedelta(months=n) for n in range(1, 121)]
-    return {
-        "date": market.t.isoformat(),
-        "forwards": [market.get_future_fx_rate(d, data["cp"]).value for d in dates],
-        "rates": [
-            [round(100 * c.get_zero_rate(d, CONTINUOUS).rate, 5) for d in dates]
-            for c in curves
-        ],
-    }

@@ -10,7 +10,7 @@ kernelspec:
 
 You will receive dollars but report your return in pesos. Start with one USD 100,000 payment, then hedge the ten payments of a five-year bond. Finally replace the fixed coupon with SOFR plus a spread to see which risks remain.
 
-Use the 29 June 2026 market snapshot. Run this notebook **inside a checkout of the repository** so it can read [the original inputs](https://github.com/oliverm91/fintoolsom/tree/main/notebooks).
+Use the 29 June 2026 market snapshot. Run this notebook **inside a checkout of the repository** so it can read [the original inputs](https://github.com/oliverm91/fintoolsom/tree/main/market_checks).
 
 Run the cells in order. <a class="ft-download" download href="../_static/notebooks/hedging.ipynb">Download notebook ↓</a>
 
@@ -30,10 +30,10 @@ from fintoolsom.curve_builder import RedundantQuoteWarning
 from fintoolsom.market import Currency, CurrencyPair, CrossCurrencyFloatFloatQuote
 
 root = next(p for p in [Path.cwd(), *Path.cwd().parents]
-            if (p / "notebooks" / "quotes.json").exists())
+            if (p / "market_checks" / "quotes.json").exists())
 with redirect_stdout(StringIO()), catch_warnings(record=True) as messages:
     simplefilter("always", RedundantQuoteWarning)
-    data = run_path(str(root / "notebooks" / "main.py"))
+    data = run_path(str(root / "market_checks" / "main.py"))
 
 m, quotes, sofr = data["market"], data["quotes"], data["sofr"]
 t = m.t
@@ -52,7 +52,7 @@ Five short basis quotes own no pillar. The other instruments already determine t
 
 Suppose a customer pays you USD 100,000 in five years. Selling that amount forward fixes the pesos you receive at delivery. A spot conversion would ignore the difference between USD and CLP funding over those five years.
 
-This is the calculation on the home page. Change `months` from 1 to 120 to match the slider. The example uses the exact calendar anniversary, with no holiday roll.
+Set `months` to the term of the receivable. This example uses the exact calendar anniversary, with no holiday roll.
 
 ```{code-cell} python
 from dateutil.relativedelta import relativedelta
@@ -75,7 +75,7 @@ At five years the forward is about 943.31 CLP/USD. Multiplying the unrounded rat
 
 ### Read the three zero rates
 
-The forward uses the CLP and USD discount factors under ICP. The third curve projects SOFR coupons. Compare all three in the same continuous Act/365 convention to interpret the chart.
+The forward uses the CLP and USD discount factors under ICP. The third curve projects SOFR coupons. Compare all three in the same continuous Act/365 convention to isolate the funding basis.
 
 ```{code-cell} python
 curves = {
@@ -170,7 +170,7 @@ print(f"USD funding {z_usd:.4f} bp   CLP {z_clp:.4f} bp")
 print(f"USD on SOFR {z_sofr:.4f} bp")
 ```
 
-The equality depends on holding the forwards fixed and discounting on the curves used to construct them. See the [derivation](../methodology.md#why-the-z-spread-survives-the-hedge).
+The equality depends on holding the forwards fixed and discounting on the curves used to construct them.
 
 ## Invert a floating-rate discount margin
 

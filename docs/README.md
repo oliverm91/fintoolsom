@@ -24,13 +24,13 @@ No GitHub account or tag is needed for the local build.
 ## Edit and verify
 
 - Add pages to the table of contents in `index.md`. The landing page uses
-  `_templates/home.html`, with curves sampled from `notebooks/main.py`.
-- Keep runnable Python in `start.md` and `recipes/*.md`. Each file starts
+  `_templates/home.html` and shows the BTP settlement checked in `start.md`.
+- Keep runnable Python in `start.md`, `methodology/uf.md` and `recipes/*.md`. Each file starts
   with a fresh kernel and its cells run top to bottom. Include numerical
   assertions. New recipes need a download link pointing to
   `../_static/notebooks/<filename>.ipynb`.
-- Keep notebook inputs and market data in the checkout. The USD hedge and
-  home chart depend on `notebooks/quotes.json`. If the snapshot changes,
+- Keep notebook inputs and market data in the checkout. The USD hedge
+  uses `market_checks/main.py` and `market_checks/quotes.json`. If the snapshot changes,
   independently check the quoted levels, numerical tolerances and accompanying text.
 - Edit API selection in `api/*.rst` and maintain docstrings in `src/`.
   Maintain release notes separately in the repository's `CHANGELOG.md`.

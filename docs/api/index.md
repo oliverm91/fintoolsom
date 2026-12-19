@@ -16,4 +16,4 @@ swaps
 models
 ```
 
-See also the {ref}`genindex` and the [rate preset table](../methodology.md#rate-conventions).
+See also the {ref}`genindex` and the [rate preset table](../methodology/rates.md).

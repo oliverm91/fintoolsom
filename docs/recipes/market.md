@@ -97,11 +97,18 @@ funding = m.get_discount_curve(usd)
 projection = m.get_index_curve(sofr)
 assert funding is not projection
 assert isclose(m.get_df(usd, pay, collateral=sofr), projection.get_df(pay))
+clp_factor = m.get_df(clp, pay)
+clp_sofr = m.get_df(clp, pay, collateral=sofr)
+assert isclose(clp_sofr, clp_factor * projection.get_df(pay) / funding.get_df(pay))
+difference = 100_000 * (m.get_df(usd, pay, collateral=sofr) - m.get_df(usd, pay))
+assert isclose(difference, 100_000 * (projection.get_df(pay) - funding.get_df(pay)))
+assert round(difference, 2) == 135.46
+print(f"Difference on USD 100,000  {difference:+.2f} USD")
 print(f"USD under ICP  {funding.get_df(pay):.8f}")
 print(f"USD under SOFR {projection.get_df(pay):.8f}")
 ```
 
-Under SOFR collateral the USD factor equals the SOFR projection factor. Under ICP the currency curve also reflects the FX inputs. This is why using SOFR to discount every USD payment can misprice a cross-currency trade.
+See the [collateral calculation](../methodology/derivatives.md#select-the-discount-factors). Under SOFR collateral the USD factor equals the SOFR projection factor. Under ICP the currency curve also reflects the FX inputs. This is why using SOFR to discount every USD payment can misprice a cross-currency trade.
 
 If calibration looks wrong, check the units of forward points, collateral, spot lag and payment calendars first. The [larger market](hedging.md) illustrates what happens when several quotes compete for the same curve pillar.
 

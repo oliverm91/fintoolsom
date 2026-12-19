@@ -59,6 +59,8 @@ settlement = date(2026, 6, 24)
 yield_quote = Rate(CL_BOND_YIELD, 0.051919)
 price, par = btp.get_price(settlement, yield_quote)
 cash = btp.get_amount_value(settlement, yield_quote)
+assert btp.tera.rate == 0.047503
+assert par == 101.4729514
 assert price == 98.4054
 assert cash == round(btp.notional * par * price / 10_000) == 379_448_482
 print(f"Par per 100        {par:.8f}")
@@ -83,4 +85,4 @@ print(f"Change at +1 bp    CLP {change:+,.0f}")
 
 The higher yield reduces the settlement amount by CLP 136,887. Quoted prices round to four decimals, so this cash difference can differ slightly from the analytical DV01.
 
-**Next** · [Settle a UF bond and compare international prices](recipes/bonds.md) · [Settlement equations](methodology.md#settlement-and-price) · [Bond API](api/fixedIncome.rst)
+**Next** · [Settle a UF bond and compare international prices](recipes/bonds.md) · [Settlement equations](methodology/chilean-bonds.md#price-and-settle) · [Bond API](api/fixedIncome.rst)

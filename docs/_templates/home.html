@@ -7,7 +7,6 @@
   <meta name="description" content="Build curves and price bonds, swaps and FX trades in Chilean and international markets. Explore 20 tested Python examples.">
   <link rel="icon" href="{{ pathto('_static/mark.svg', 1) }}">
   <link rel="stylesheet" href="{{ pathto('_static/home.css', 1) }}">
-  <script defer src="{{ pathto('_static/curves.js', 1) }}"></script>
 </head>
 <body>
 <header>
@@ -36,33 +35,24 @@
         <a href="{{ pathto('cookbook') }}">Explore 20 examples</a>
       </div>
     </div>
-    <section class="panel" aria-label="Interactive USD/CLP forward example" data-series='{{ snapshot.rates|tojson }}' data-fx='{{ snapshot.forwards|tojson }}'>
+    <section class="panel" aria-labelledby="btp-title">
       <div class="panel-top">
-        <h2>Hedge USD 100,000</h2><time>{{ snapshot.date }}</time>
+        <h2 id="btp-title">Chilean Treasury bond</h2>
+        <time datetime="2026-06-24">24 Jun 2026</time>
       </div>
-      <p class="panel-note">Move the slider to lock in a USD/CLP rate for a future payment.</p>
-      <div class="legend">Zero rates · Continuous Act/365</div>
-      <svg id="plot" role="img" aria-label="ICP, SOFR and USD funding under ICP, from one month to ten years"></svg>
-      <div class="tenor">
-        <label for="months">Tenor <output id="term" for="months">5Y</output></label>
-        <input id="months" type="range" min="1" max="120" value="60">
-      </div>
-      <div class="quotes">
-        {% for name in ["ICP", "SOFR", "USD under ICP"] %}
-        <div><span>{{ name }}</span><output for="months">{{ "%.3f"|format(snapshot.rates[loop.index0][59]) }}%</output></div>
-        {% endfor %}
-      </div>
+      <p class="panel-note">BTP · September 2030 · CLP 380 million face value</p>
       <div class="demo">
-        <pre><code>delivery = m.t + relativedelta(months=<b id="n">60</b>)
-fx = m.<strong>get_future_fx_rate</strong>(delivery, pair)
-pesos = <b>100_000</b> * fx.value</code></pre>
-        <div class="answer">
-          <output for="months" id="amount">CLP {{ "{:,.0f}".format(snapshot.forwards[59] * 100000) }}</output>
-          <output for="months" id="fx">{{ "%.4f"|format(snapshot.forwards[59]) }} CLP/USD</output>
-        </div>
+        <pre><code>yield_quote = Rate(CL_BOND_YIELD, <b>0.051919</b>)
+price, par = btp.<strong>get_price</strong>(settlement, yield_quote)
+cash = btp.<strong>get_amount_value</strong>(settlement, yield_quote)</code></pre>
       </div>
-      <a class="source" href="{{ pathto('recipes/hedging') }}#how-much-clp-can-you-lock-in">Reproduce with 73 quotes →</a>
-      <noscript>Five-year rates shown. Enable JavaScript to explore more maturities.</noscript>
+      <dl class="ticket">
+        <div><dt>Yield</dt><dd>5.1919%</dd></div>
+        <div><dt>Price (% of par)</dt><dd>98.4054</dd></div>
+        <div><dt>Par per 100</dt><dd>101.4729514</dd></div>
+      </dl>
+      <div class="answer"><span>Settlement</span><strong>CLP 379,448,482</strong></div>
+      <a class="source" href="{{ pathto('methodology/chilean-bonds') }}">How TERA determines par →</a>
     </section>
   </section>
   <section class="tasks">

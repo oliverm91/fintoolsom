@@ -17,7 +17,7 @@ Start with a price you need to explain, a trade to hedge or a market to calibrat
 | Why does a dirty price of 100.5 produce a PV of 60.3? | [Value an amortizing note](recipes/bonds.md#go-from-clean-price-to-yield-and-back) |
 | How do I calibrate three curves from scratch? | [Build a CLP/USD market](recipes/market.md) |
 | How do I check a swap, forward, NDF or option price? | [Reprice trades and shock a curve](recipes/market.md#reprice-a-swap-and-shock-the-curve) |
-| How many pesos can I lock in for future dollars? | [Reproduce the home page](recipes/hedging.md#how-much-clp-can-you-lock-in) |
+| How many pesos can I lock in for future dollars? | [Lock in the peso proceeds on a USD receivable](recipes/hedging.md#how-much-clp-can-you-lock-in) |
 | What yield would a USD bond pay after hedging it into CLP? | [Hedge each payment and recover the z-spread](recipes/hedging.md#hedge-the-payments-of-a-five-year-bullet) |
 | Why can a floating note have a small DV01 and significant margin risk? | [Separate projection, discount and spread risk](recipes/hedging.md#invert-a-floating-rate-discount-margin) |
 

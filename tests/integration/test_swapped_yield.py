@@ -15,14 +15,14 @@ from fintoolsom.market import (
     OvernightInterestPriceIndex,
 )
 from fintoolsom.rates import CL_BOND_YIELD, SOFR_CONVENTION, US_BOND_YIELD, Rate
-from notebooks.build_quotes import build_quotes
+from market_checks.build_quotes import build_quotes
 from tests.factories.clbond_factory import bullet_clbond, bullet_coupons
 from tests.factories.quote_factory import QUOTE_DATE, SOFR, built_market
 
-QUOTES = Path(__file__).resolve().parents[2] / "notebooks" / "quotes.json"
+QUOTES = Path(__file__).resolve().parents[2] / "market_checks" / "quotes.json"
 
 
-def test_notebook_loads_quoted_basis_in_basis_points():
+def test_snapshot_loads_quoted_basis_in_basis_points():
     quotes = build_quotes(QUOTE_DATE, QUOTES)
     basis = next(
         q
@@ -37,7 +37,7 @@ def test_notebook_loads_quoted_basis_in_basis_points():
 
 
 @pytest.fixture(scope="module")
-def notebook_curves():
+def snapshot_curves():
     quotes = build_quotes(QUOTE_DATE, QUOTES)
     market, _ = built_market(quotes)
     five_year = [q for q in quotes if str(q.term) == "5Y"]
@@ -53,8 +53,8 @@ def notebook_curves():
     return market, gap
 
 
-def test_five_year_usd_bullet_swapped_to_clp(notebook_curves):
-    market, gap = notebook_curves
+def test_five_year_usd_bullet_swapped_to_clp(snapshot_curves):
+    market, gap = snapshot_curves
     bond = InternationalBond(bullet_coupons(market.t, 10, 2.5), "usd", 1_000_000)
     irr = Rate(US_BOND_YIELD, 0.05)
     clp = bond.get_swapped_yield(market, Currency.CLP, irr)
@@ -77,16 +77,16 @@ def test_five_year_usd_bullet_swapped_to_clp(notebook_curves):
     assert annual.rate == pytest.approx(0.06023904333, abs=1e-9)
 
 
-def test_chilean_bond_hedged_into_usd(notebook_curves):
-    market, gap = notebook_curves
+def test_chilean_bond_hedged_into_usd(snapshot_curves):
+    market, gap = snapshot_curves
     bond = bullet_clbond(market.t, 10, 3)
     irr = Rate(CL_BOND_YIELD, 0.06)
     usd = bond.get_swapped_yield(market, Currency.USD, irr)
     assert abs(usd.rate - irr.rate + gap) < 10e-4
 
 
-def test_five_year_sofr_floater_swapped_to_clp(notebook_curves):
-    market, gap = notebook_curves
+def test_five_year_sofr_floater_swapped_to_clp(snapshot_curves):
+    market, gap = snapshot_curves
     adj = ModifiedFollowingConvention("US")
     leg = OvernightLeg.from_term(
         100,

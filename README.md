@@ -168,7 +168,7 @@ max(abs(Calculator.valuate(q.get_instrument(), built, Currency.CLP)) for q in qu
 built.get_index_curve(icp).get_forward_rate(date(2029, 7, 10), date(2034, 7, 10))    # 5y5y forward
 ```
 
-Quotes that add no pillar are reported in a `RedundantQuoteWarning`. `notebooks/main.py`
+Quotes that add no pillar are reported in a `RedundantQuoteWarning`. `market_checks/main.py`
 builds ICP, SOFR and USD curves from a full set of real 2026-06-29 quotes.
 
 ## Design notes

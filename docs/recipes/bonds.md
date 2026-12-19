@@ -49,7 +49,7 @@ for bond, y, fx, expected in [
     print(f"{bond.currency.upper()}  Par {par:.6f}  Price {price:.4f}  CLP {cash:,.0f}")
 ```
 
-Both quotes round to 98.4054. The different par values, position sizes and UF conversion explain the different peso amounts. Passing a notional already converted into CLP and then applying the UF level would convert the BTU twice.
+Both quotes round to 98.4054. The different par values, position sizes and [UF conversion](../methodology/uf.md) explain the different peso amounts. Passing a notional already converted into CLP and then applying the UF level would convert the BTU twice.
 
 ## Go from clean price to yield and back
 

@@ -15,14 +15,14 @@ a:hover { color: var(--green); text-decoration: underline; text-underline-offset
 :focus-visible { outline: 3px solid #e18535; outline-offset: 4px }
 .wrap { width: min(1184px, 90%); margin-inline: auto }
 header { border-bottom: 1px solid var(--line) }
-.bar,.brand,nav,form,.panel-top,.section-title,footer,.buttons,.tenor { display: flex; align-items: center }
+.bar,.brand,nav,form,.panel-top,.section-title,footer,.buttons { display: flex; align-items: center }
 .bar { min-height: 84px; gap: 3vw }
 .brand { font-weight: 750; font-size: 1.62rem; letter-spacing: -.06em; gap: 10px; margin-right: auto }
 .brand:hover,.card:hover,.buttons a:hover { text-decoration: none }
 nav,footer { gap: clamp(16px, 2.4vw, 38px) }
 nav,.buttons,.section-title a { font-weight: 600; font-size: .94rem }
 form { gap: 9px; border-radius: 10px; border: 1px solid var(--line); padding: 9px 13px; background: var(--card); color: var(--body) }
-svg:not(#plot) { width: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8 }
+svg { width: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8 }
 input { font: inherit; color: inherit; background: none; border: none; padding: 0; margin: 0; min-width: 0 }
 input[type=search] { font-size: .9rem; width: 8rem }
 input::placeholder { color: var(--body) }
@@ -46,32 +46,20 @@ h1 em { font: italic 1.07em/1 Georgia, serif; letter-spacing: -.065em; color: va
 .panel-top,.section-title { justify-content: space-between; gap: 8px }
 h2,h3 { letter-spacing: -.04em; font-weight: 650; line-height: 1.25 }
 .panel h2 { font-size: 1.4rem }
-.panel time,.panel-note,.tenor { font: .8rem var(--mono); color: #b9d5d1 }
-.panel-note { margin-top: .4rem; font-family: inherit; font-size: .92rem; line-height: 1.45 }
-.legend { margin-top: 1rem; font: .75rem var(--mono); color: #c2dad7 }
-.demo { margin: .8rem 0; background: #061f22; padding: .9rem 1.1rem; border-radius: 12px }
+.panel time { font: .8rem var(--mono); color: #b9d5d1 }
+.panel-note { color: #b9d5d1; margin-top: .4rem; font-family: inherit; font-size: .92rem; line-height: 1.45 }
+.demo { margin: 1.4rem 0 1rem; background: #061f22; padding: .9rem 1.1rem; border-radius: 12px }
 .demo pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
-.demo code { font: .87rem/1.55 var(--mono); color: #e2f6ef }
+.demo code { font: clamp(.77rem, 1.1vw, .9rem)/1.75 var(--mono); color: #e2f6ef }
 .demo strong,.source { color: #93efc7 }
 .demo b { color: #ffbd7f }
-.answer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem; margin-top: .75rem }
-#amount { font: bold 1.22rem var(--mono) }
-#fx { color: #c5d8db; font: .83rem var(--mono) }
-.source { display: inline-block; font-weight: 600; font-size: .93rem }
+.ticket { display: flex; justify-content: space-between; gap: .7rem; flex-wrap: wrap; margin: 1.25rem 0 }
+.ticket dt, .answer span { color: #b9d5d1; font-size: .85rem }
+.ticket dd { margin: .35rem 0 0; font: 1.05rem var(--mono) }
+.answer strong { font: bold 1.3rem var(--mono); color: #93efc7 }
+.answer { padding: 1rem 0; border-block: 1px solid #ffffff30; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem; margin-top: .75rem }
+.source { display: inline-block; margin-top: 1.15rem; font-weight: 600; font-size: .93rem }
 .source:hover { color: white }
-#plot { display: block; width: 100%; height: 146px; margin: .5rem 0 .35rem; touch-action: pan-y; cursor: crosshair }
-#plot text { fill: #bdd4d0; font: 11px var(--mono) }
-.tenor { gap: 14px; min-height: 28px }
-.tenor label { min-width: 7.3em }
-.tenor output { color: white; font-weight: 700 }
-input[type=range] { flex: 1; accent-color: #9debc9; cursor: pointer }
-.quotes { display: grid; grid-template-columns: 1fr 1fr 1.15fr; margin-top: .6rem; padding-top: .7rem; border-top: 1px solid #ffffff30 }
-.quotes span { display: block; color: #dcf0ed; font-size: .83rem }
-.quotes span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 7px; border-radius: 50% }
-.quotes div:nth-child(1) { --color: #83efbe }
-.quotes div:nth-child(2) { --color: #ffb874 }
-.quotes div:nth-child(3) { --color: #a7bfff }
-.quotes output { font: 500 clamp(1.12rem, 1.66vw, 1.46rem)/1.5 var(--mono); letter-spacing: -.04em }
 .section-title { margin-bottom: 1.45rem }
 .section-title h2 { font-size: 1.9rem }
 .section-title a { color: var(--green) }
@@ -79,7 +67,7 @@ input[type=range] { flex: 1; accent-color: #9debc9; cursor: pointer }
 .card { position: relative; background: var(--card); padding: 1.55rem; border-radius: 16px; border: 1px solid var(--line) }
 .card:hover { border-color: var(--green) }
 .card::after { content: "↗"; position: absolute; right: 1.4rem; top: 1.2rem; font-size: 1.2rem; color: var(--body) }
-.card svg:not(#plot) { width: 28px; color: var(--green); stroke-width: 1.6 }
+.card svg { width: 28px; color: var(--green); stroke-width: 1.6 }
 .card h3 { margin: .95rem 0 .6rem; font-size: 1.26rem }
 .card p { font-size: .965rem; color: var(--body) }
 footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2rem; margin-top: 3.75rem; font-size: .88rem; color: var(--body); flex-wrap: wrap }
@@ -108,10 +96,10 @@ footer span:first-child { margin-right: auto; overflow-wrap: anywhere }
   .buttons { gap: 8px }
   .buttons a { padding-inline: .75rem; min-height: 46px }
   .panel { padding: 1.2rem 1rem; border-radius: 18px }
-  .quotes span { font-size: .73rem }
-  .quotes output { font-size: 1.08rem }
   .panel-top { flex-wrap: wrap }
   .demo { padding: .8rem }
+  .ticket dd { font-size: .85rem }
+  .ticket dt { font-size: .72rem }
   .demo code { font-size: .78rem }
   .eyebrow { font-size: .68rem }
   footer { gap: 12px }
