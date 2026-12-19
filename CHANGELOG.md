@@ -1,3 +1,28 @@
+## v2.0.0 (2026-12-18)
+
+This release adds international bond pricing, floating-rate notes and FX-hedged yields. It also changes how rates are updated and how FX settlement dates enter valuations.
+
+### Breaking changes and migration from v1.0.0
+
+- **Rates are immutable.** Replace `r.rate = y` or `r.rate_value = y` with `r = r.with_rate(y)`. Use `r.bump_bps(1)` for a new quote one basis point higher. Construct a new `RateConvention` to change compounding or day count.
+- **Conversion returns a new rate.** Replace `r.convert_rate_convention(rc, start, end)` with `r = r.convert_to(rc, start, end)`. Conversion preserves the accumulation factor for those dates. To reuse a number under a different convention, construct `Rate(rc, r.rate)`.
+- **Market curves must match the valuation date.** Roll earlier curves to `market.t` before inserting them. Store the risk-free curve under the risk-free index and avoid a second key for its currency.
+- **FX settlement affects valuation.** Use `market.get_fx_rate(t, pair)` for quoted spot and `market.get_cash_fx_rate(pair)` for immediate delivery. Provide both funding curves when the spot lag is nonzero. Low-level FX option pricing expects cash FX. Recheck forward points, cross-currency PVs and option values against the new settlement basis.
+
+### Added
+
+- **Bonds.** `InternationalBond.valuate` reconciles clean price, dirty price, accrued interest, yield, present value and settlement amount, including amortizing schedules. `CLBond` and `InternationalBond` share cash flows, yield inversion and risk calculations through `Bond`.
+- **Floating notes.** Build fixed, term-rate, overnight and mixed schedules. Project payments from historical fixings and market curves, solve for a discount margin and separate projection, discount and margin DV01. Use `bond.coupons[i]`, `bond.spread` and `bond.index` to inspect contractual terms, or `bond.spreads` and `bond.indexes` when terms vary.
+- **Hedging.** `Bond.get_swapped_yield` converts the purchase and each remaining payment at its delivery FX rate. It returns a `Rate` in the requested yield convention. Floating coupons use the current market projection.
+- **Rates and dates.** Added periodic compounding, schedule-aware time fractions, discount-factor derivatives and preset conventions for deposits, bonds and overnight rates. Use `ICP_CONVENTION` and `SOFR_CONVENTION` for rate quotes. ICP and SOFR indexes still identify market observations.
+- **Documentation.** The English manual includes an executable Chilean Treasury bond valuation, worked examples, valuation methodology, a Python API reference and an interactive USD/CLP forward calculation.
+
+### Fixes and performance
+
+- Deposit DV01 follows the quoted rate convention, including the monthly CLP basis. UF and USD deposit presets use simple annual Act/360.
+- Overnight and fixed legs share coupon and projection logic. Fixed swap legs reuse the accrual context across coupons.
+- The sample CLP/USD calibration applies the quoted cross-currency basis spread on the specified leg and represents ICP as a price index.
+
 ## v1.0.0 (2026-11-25)
 
 First stable release since v0.7.1. It consolidates the changes of v1.0.0b1 to v1.0.0b21, which keep their detailed entries below. This section lists the net result: items a later beta replaced or removed are not repeated. **v1.0.0 is a major release with many breaking changes; read the migration notes under BREAKING CHANGE.**
