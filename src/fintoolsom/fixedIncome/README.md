@@ -22,6 +22,8 @@ Duration remains in years. `Coupon` accepts a keyword `context` for schedule-bas
 
 ## InternationalBond
 
+### Fixed cash amounts
+
 ```python
 from datetime import date
 
@@ -74,6 +76,66 @@ any nominal boundaries outside the actual coupon period. Coupon periods must
 be contiguous. This is a periodic yield model with proportional accrual.
 Special auction formulas, ex-coupon windows and separate payment lags are
 outside this model.
+
+## Floating and mixed bonds
+
+This example uses the SOFR index, market and date built by `notebooks/main.py`.
+The contractual coupon pays compounded SOFR plus 150 bp each quarter.
+`SOFR_CONVENTION` is the linear Act/360 convention of the spread. The index
+`sofr` selects the history and projection curve.
+
+```python
+from fintoolsom.cashflows import OvernightLeg
+from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
+from fintoolsom.fixedIncome import InternationalBond, BondYieldConvention
+from fintoolsom.rates import Rate, SOFR_CONVENTION, US_BOND_YIELD
+
+adj = ModifiedFollowingConvention("US")
+leg = OvernightLeg.from_term(
+    100, t, Term(2, TermUnit.Y, adj), "QUARTERLY", adj,
+    index=sofr, spread=Rate(SOFR_CONVENTION, 0.015),
+)
+note = InternationalBond(
+    leg, "usd", 1_000_000,
+    yield_convention=BondYieldConvention(US_BOND_YIELD, frequency=4),
+)
+v = note.valuate(t, market=market, discount_margin_bps=175)
+back = note.valuate(t, market=market, clean_price=v.clean_price)
+assert abs(back.discount_margin_bps - 175) < 1e-7
+fair = note.valuate_from_market(t, market)
+```
+
+Use `TermRateLeg` for an index fixed once per period. For mixed or amortizing
+bonds pass a contiguous list of `FixedCoupon`, `TermRateCoupon` and
+`OvernightCoupon` from `fintoolsom.cashflows`. Set `index` and `spread` on
+each floating coupon. Residuals must decrease by the principal paid and
+the final payment must repay the balance. Payment dates can lag accrual ends.
+Earned unpaid interest is included in accrued interest until payment.
+
+The market date determines which observations are known. The settlement
+date determines which payments remain. Overnight interest compounds
+realised fixings with the forward accrual. The contractual spread accrues
+separately. Term coupons use their fixing once set, otherwise the index
+forward over its fixing window. The overnight implementation follows the
+swap engine's observation dates without lookback or lockout.
+
+- Provide one of the five standard quotes or `discount_margin_bps` with
+  `market=...`. The returned IRR holds projected flows fixed.
+- The discount curve defaults to the market funding curve for the currency.
+  Supply `discount_curve=...` to override it. `valuate_from_market` uses zero
+  margin. The discount margin is an annual additive spread on each simple
+  forward. Each growth factor is `DF(start) / DF(end) + margin_bps * 1e-4 * tau`,
+  starting at settlement. Set `discount_margin_basis` to change the default
+  `Actual360()`. The z-spread remains a continuous zero-rate shift.
+- `note.project(t, market)` resolves the outstanding payments once, for use
+  with the existing price, yield, curve and duration methods at that settlement.
+  Reproject the original bond when the market changes.
+- `get_dv01(t, market=market)` bumps both curves. `get_projection_dv01`,
+  `get_discount_dv01` and `get_spread_dv01` isolate each effect, holding any
+  supplied discount margin fixed except for the margin bump itself. Each uses
+  half the difference between +1 and -1 bp in bond currency on the original
+  notional. `get_yield_dv01(t, v.irr, market=market)` uses the analytical
+  derivative at a fixed projection.
 
 ## CLBond
 

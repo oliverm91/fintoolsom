@@ -31,6 +31,9 @@ Act/360. `CL_BOND_YIELD` is annual Act/365. `US_BOND_YIELD` and `USD_CORPORATE`
 are semiannual Act/Act ICMA and 30/360 Bond Basis respectively. `CONTINUOUS`
 uses Act/365. These are rate conventions, independent of settlement and payment rules.
 
+The presets formerly imported as `ICP` and `SOFR` are now `ICP_CONVENTION`
+and `SOFR_CONVENTION`. Index names in the market remain unchanged.
+
 ### Migrating mutable rates
 
 `Rate` and `RateConvention` are immutable. Replace `r.rate = y` with

@@ -31,6 +31,10 @@ accepts a clean price, dirty price, yield, present value or settlement amount.
 It returns all five plus accrued interest. See the [rate conventions](src/fintoolsom/rates/README.md)
 for preset yields, deposit conventions and the migration to immutable rates.
 
+[Floating and mixed bonds](src/fintoolsom/fixedIncome/README.md#floating-and-mixed-bonds)
+use the same [cash flow projections](src/fintoolsom/cashflows/README.md) as swaps.
+They also support discount margins and separate projection and discount sensitivities.
+
 ### Chilean bonds
 
 A `CLBond` is its coupon table on base 100 ([`fixedIncome`](src/fintoolsom/fixedIncome/README.md)).
