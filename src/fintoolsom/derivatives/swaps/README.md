@@ -1,5 +1,8 @@
 # fintoolsom.derivatives.swaps
 
+Coupon and leg types are shared with [cashflows](../../cashflows/README.md).
+The imports from `derivatives.swaps` remain available.
+
 A `Swap` is two legs, one received and one paid. A leg is a list of coupons. The
 builders generate that list from a start date, a term and a frequency. For anything
 they can't generate, such as an amortizing notional or irregular dates, build the

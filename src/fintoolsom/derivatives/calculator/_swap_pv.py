@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..swaps.legs import FixedLeg, FloatingLeg, TermRateLeg
+from ...cashflows.legs import FloatingLeg, TermRateLeg
+from ...cashflows.projection import (
+    project_flows as _leg_flows,
+    _index_history as _index_history,
+)
 from ..swaps.swaps import LegSide
 from ...market.currencies import CurrencyPair
 
@@ -25,151 +29,6 @@ def _sum_products(a: np.ndarray, b: np.ndarray) -> float:
     exactly elsewhere; the correctly rounded sum is the same in the C++ backend.
     """
     return math.fsum((a * b).tolist())
-
-
-def _leg_flows(leg, market: Market) -> tuple[np.ndarray, np.ndarray]:
-    """Flows, in the leg currency, of the coupons not yet paid.
-
-    A coupon paid on or before ``market.t`` is dropped.
-
-    Realised fixings come from the index history (``market.get_index``).
-
-    OvernightLeg and XCCYFloatingLeg, split by start date:
-
-    * running (``start <= t < payment``): realised ``[start, t]`` (index business
-      days, or ICP level ratio) compounded with the projection ``[t, end]``, or
-      fully realised when ``end <= t``.
-    * future (``start > t``): forward accrual from the projection curve.
-
-    TermRateLeg, split by fixing date:
-
-    * fixed (``fixing_date <= t``): the fixed rate over the whole coupon.
-    * to project (``fixing_date > t``): forward accrual from the projection curve.
-
-    Parameters
-    ----------
-    leg : SwapLeg
-        Fixed, term-rate, overnight or cross-currency floating leg.
-    market : Market
-        Market at the valuation date.
-
-    Returns
-    -------
-    future_payment : numpy.ndarray of bool
-        Per-coupon mask of the coupons paid after ``market.t``.
-    flows : numpy.ndarray
-        Flows of those coupons (interest + spread + amortization).
-
-    Raises
-    ------
-    KeyError
-        If a realised fixing is needed and is missing from the index history.
-    """
-    t = market.t.toordinal()
-    future_payment = leg._payment_ordinals > t
-    if not future_payment.any():
-        return future_payment, np.zeros(0)
-
-    if isinstance(leg, FixedLeg):
-        return future_payment, leg.flows[future_payment]
-
-    # Projection goes through the market's accrual (interest per unit notional) of
-    # the leg's index, on that index's curve.
-
-    # Overnight and cross-currency legs first: most swaps are not on a term rate.
-    if not isinstance(leg, TermRateLeg):
-        # Running: started, not yet paid. With a payment lag there can be two: one
-        # ended (fully realised) awaiting payment, and the next one accruing.
-        running = future_payment & (leg._start_ordinals <= t)
-        if not running.any():  # nothing started yet: every unpaid coupon projects
-            return future_payment, _projected_flows(leg, market, future_payment)
-        pure_future = future_payment & ~running
-
-        flows = np.zeros(int(future_payment.sum()))
-        if pure_future.any():
-            flows[pure_future[future_payment]] = _projected_flows(
-                leg, market, pure_future
-            )
-        flows[running[future_payment]] = _running_flows(leg, market, running)
-        return future_payment, flows
-
-    # Term-rate leg: once fixing_date <= t the rate is locked, wherever
-    # start_date falls.
-    set_mask = future_payment & (leg._fixing_ordinals <= t)
-    if not set_mask.any():  # nothing fixed yet: every unpaid coupon projects
-        return future_payment, _projected_flows(leg, market, future_payment)
-    to_proj_mask = future_payment & ~set_mask
-
-    flows = np.zeros(int(future_payment.sum()))
-    history = _index_history(leg, market)
-    flows[set_mask[future_payment]] = [
-        history.get_rate(leg.fixing_dates[i]).get_accrued_interest(
-            leg.residuals[i], leg.start_dates[i], leg.end_dates[i]
-        )
-        + leg.fixed_flows[i]
-        for i in np.flatnonzero(set_mask)
-    ]
-    if to_proj_mask.any():
-        flows[to_proj_mask[future_payment]] = _projected_flows(
-            leg, market, to_proj_mask
-        )
-    return future_payment, flows
-
-
-def _projected_flows(leg, market: Market, mask: np.ndarray) -> np.ndarray:
-    """Flows of the `mask` coupons, interest projected over their whole period.
-
-    The index accrues over each coupon's projection window: its period, or for a
-    term-rate coupon its fixing window, whose forward is then accrued over the
-    period (:meth:`FloatingLeg._projected_interest`). One vectorised curve read for
-    all the coupons.
-
-    ``fixed_flows`` holds the spread and the notional repaid with the final
-    coupon (final exchange): same-currency legs cancel it, cross-currency legs
-    exchange it.
-    """
-    accruals = market._accrual_at_ordinals(
-        leg.index, leg._window_start_ordinals[mask], leg._window_end_ordinals[mask]
-    )
-    return (
-        leg.residuals[mask] * leg._projected_interest(accruals, mask)
-        + leg.fixed_flows[mask]
-    )
-
-
-def _running_flows(leg, market: Market, mask: np.ndarray) -> np.ndarray:
-    """Flows of the started, unpaid overnight coupons in `mask`.
-
-    The realised part ``[start, min(t, end)]`` comes from the index history
-    (compounded on the index's business days, or the ratio of published ICP
-    levels), compounded with the projection over ``[t, end]``, which is zero
-    for a coupon already ended.
-
-    A scalar loop: `mask` holds one or two coupons, too few for array
-    projection to beat scalar ``get_accrual`` (measured ~8 us slower per call).
-    """
-    t = market.t
-    history = _index_history(leg, market)
-    flows = []
-    for i in np.flatnonzero(mask):
-        start, end, residual = leg.start_dates[i], leg.end_dates[i], leg.residuals[i]
-        realised_end = min(t, end)
-        interest = history.get_accrued_interest(residual, start, realised_end)
-        if realised_end < end:
-            interest += (residual + interest) * market.get_accrual(leg.index, t, end)
-        flows.append(interest + leg.fixed_flows[i])
-    return np.array(flows)
-
-
-def _index_history(leg, market: Market):
-    """History of the leg index, holding its realised fixings.
-
-    Raises
-    ------
-    KeyError
-        If `market` has no history for the index.
-    """
-    return market.get_index(leg.index.name)
 
 
 def _leg_pv(leg, collateral, market: Market) -> float:
