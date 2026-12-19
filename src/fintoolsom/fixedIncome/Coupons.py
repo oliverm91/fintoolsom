@@ -1,7 +1,8 @@
 from bisect import bisect_right
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Self
+from typing import Self, TypeVar, overload
 
 import numpy as np
 
@@ -102,8 +103,51 @@ class Coupon:
         return self.copy()
 
 
+_T = TypeVar("_T")
+
+
+def uniform(values: tuple[_T, ...], plural: str) -> _T:
+    """Return the common value, including None for an inapplicable field."""
+    first = values[0]
+    if any(x != first for x in values[1:]):
+        raise ValueError(
+            f"Coupon terms differ. Use bond.{plural} for individual values."
+        )
+    return first
+
+
+class CouponSequence(Sequence[_T]):
+    """Sequence view of a bond's contractual coupons, in payment order."""
+
+    __slots__ = ()
+    coupons: list[_T]
+
+    def __len__(self) -> int:
+        return len(self.coupons)
+
+    def __iter__(self) -> Iterator[_T]:
+        return iter(self.coupons)
+
+    @overload
+    def __getitem__(self, key: int) -> _T: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> list[_T]: ...
+
+    def __getitem__(self, key):
+        return self.coupons[key]
+
+    @property
+    def spreads(self) -> tuple[Rate | None, ...]:
+        return tuple(getattr(c, "spread", None) for c in self)
+
+    @property
+    def spread(self) -> Rate | None:
+        return uniform(self.spreads, "spreads")
+
+
 @dataclass(slots=True)
-class Coupons:
+class Coupons(CouponSequence[Coupon]):
     coupons: list[Coupon]
 
     first_start_date: date = field(init=False, default=None)

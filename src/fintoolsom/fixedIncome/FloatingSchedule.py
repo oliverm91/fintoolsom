@@ -22,6 +22,8 @@ from ..cashflows import (
 )
 from ..market import Currency, CurrencyName, Market, OvernightIndex, TermRateIndex
 
+from .Coupons import CouponSequence
+
 ScheduledCoupon = FixedCoupon | OvernightCoupon | TermRateCoupon
 ScheduledLeg = FixedLeg | OvernightLeg | TermRateLeg
 
@@ -62,7 +64,7 @@ def _leg(group, currency):
     return OvernightLeg(group, c.index, c.spread)
 
 
-class FloatingSchedule:
+class FloatingSchedule(CouponSequence[ScheduledCoupon]):
     """Contract data on base 100. Projection produces a separate settlement snapshot."""
 
     settlement: date | None = None

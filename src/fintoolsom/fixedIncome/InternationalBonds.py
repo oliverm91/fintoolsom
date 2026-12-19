@@ -1,8 +1,8 @@
 """Clean and dirty prices per 100 outstanding, with settlement-date yields."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from math import isfinite
 from typing import Self
@@ -95,7 +95,7 @@ class InternationalBond(Bond):
         self.discount_margin_basis = discount_margin_basis
         self.yield_convention = yield_convention
         super().__init__(coupons, currency, notional, yield_convention.rate_convention)
-        table = self.coupons.coupons
+        table = self.coupons
         if any(a.end_date != b.start_date for a, b in zip(table, table[1:])):
             raise ValueError("Coupon periods must be contiguous.")
         self.yield_context = yield_convention.get_context(
@@ -137,6 +137,36 @@ class InternationalBond(Bond):
             self.yield_convention,
             discount_margin_basis=self.discount_margin_basis,
         )
+
+    def _map_spreads(self, transform: Callable[[Rate], Rate]) -> Self:
+        if not any(s is not None for s in self.spreads):
+            raise ValueError("The bond has no floating coupons.")
+        # Rebuild the legs and discard any projection tied to the old terms.
+        table = [
+            replace(c, spread=transform(c.spread))
+            if isinstance(c, (OvernightCoupon, TermRateCoupon))
+            else c
+            for c in self.coupons
+        ]
+        return type(self)(
+            table,
+            self.currency,
+            self.notional,
+            self.yield_convention,
+            discount_margin_basis=self.discount_margin_basis,
+        )
+
+    def with_spread(self, spread: Rate) -> Self:
+        """Return a contract with the supplied spread on all floating coupons."""
+        if not isinstance(spread, Rate):
+            raise TypeError("spread must be a Rate.")
+        return self._map_spreads(lambda _: spread)
+
+    def bump_spread_bps(self, bps: float) -> Self:
+        """Shift each contractual spread, preserving step sizes and fixed coupons."""
+        if not isfinite(bps):
+            raise ValueError("Spread bump must be finite.")
+        return self._map_spreads(lambda spread: spread.bump_bps(bps))
 
     def _current(self, date: date) -> Coupon | ScheduledCoupon:
         coupon = self.coupons.get_current_coupon(date)
@@ -409,7 +439,7 @@ class InternationalBond(Bond):
         if projection and isinstance(self.coupons, FloatingSchedule):
             indexes = {
                 c.index
-                for c in self.coupons.coupons
+                for c in self.coupons
                 if isinstance(c, (OvernightCoupon, TermRateCoupon))
                 and c.payment_date > date
                 and c.index in market.curves

@@ -200,7 +200,7 @@ def test_margin_basis_and_validation():
 
     m = market(A, projection=0.04, discount=0.04)
     note = InternationalBond(
-        bond().coupons.coupons, "usd", 100, discount_margin_basis=Actual365()
+        bond().coupons[:], "usd", 100, discount_margin_basis=Actual365()
     )
     assert note.copy().valuate(
         A, market=m, clean_price=100
@@ -260,3 +260,54 @@ def test_joint_curve_risk_offsets_at_reset():
     assert note.get_spread_dv01(A, m) < 0
     assert note.get_yield_dv01(A, Rate(US_BOND_YIELD, 0.04), market=m) < 0
     assert bond(TERM).get_projection_dv01(B, market(B - timedelta(days=1))) > 0
+
+
+def test_coupon_sequence_and_common_terms():
+    from tests.factories.clbond_factory import btp0470930
+
+    fixed = btp0470930()
+    assert fixed.index is fixed.spread is None
+    assert len(fixed.coupons) == 25
+    assert fixed.coupons[0] is next(iter(fixed.coupons))
+    assert fixed.coupons[-1].amortization == 100
+    assert fixed.fixed_rate == fixed.coupons[0].accrue_rate
+    note = bond()
+    assert note.coupons[:1] == [note.coupons[0]]
+    assert note.coupons[0].index is note.index is SOFR
+    assert note.coupons.spread == note.spread == SPREAD
+    assert note.fixed_rate is None
+    assert note.indexes == (SOFR, SOFR)
+    assert note.spreads == (SPREAD, SPREAD)
+    assert note.with_spread(FIXING).spread == FIXING
+    assert note.spread == SPREAD
+    assert (
+        note.bump_spread_bps(10).valuate_from_market(T, market()).amount
+        > note.valuate_from_market(T, market()).amount
+    )
+
+
+def test_steps_and_mixed_terms_are_unambiguous():
+    step = InternationalBond(
+        [
+            OvernightCoupon(100, 0, A, B, B, SPREAD, index=SOFR),
+            OvernightCoupon(100, 100, B, C, C, FIXING, index=SOFR),
+        ],
+        "usd",
+        100,
+    )
+    assert step.index is SOFR
+    with pytest.raises(ValueError, match="spreads"):
+        _ = step.spread
+    bumped = step.project(T, market()).bump_spread_bps(-5)
+    assert bumped.flows_amount is None
+    assert bumped.spreads == (SPREAD.bump_bps(-5), FIXING.bump_bps(-5))
+    assert step.with_spread(SPREAD).spread == SPREAD
+    mixed = InternationalBond(
+        [FixedCoupon(100, 0, A, B, B, FIXING), step.coupons[1]], "usd", 100
+    )
+    assert mixed.fixed_rates == (FIXING, None)
+    assert mixed.indexes == (None, SOFR)
+    assert mixed.with_spread(SPREAD).spreads == (None, SPREAD)
+    for name in ("spread", "index", "fixed_rate"):
+        with pytest.raises(ValueError):
+            getattr(mixed, name)

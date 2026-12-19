@@ -12,7 +12,8 @@ from ..rates import (
     Rate,
     RateConvention,
 )
-from .Coupons import Coupons
+from ..market import InterestIndex
+from .Coupons import Coupon, Coupons, uniform
 
 
 class Bond(ABC):
@@ -63,6 +64,36 @@ class Bond(ABC):
 
     def __copy__(self) -> Self:
         return self.copy()
+
+    @property
+    def spreads(self) -> tuple[Rate | None, ...]:
+        """One contractual spread per coupon, with None for fixed coupons."""
+        return self.coupons.spreads
+
+    @property
+    def spread(self) -> Rate | None:
+        """Uniform contractual spread. A step or mixed schedule raises ValueError."""
+        return self.coupons.spread
+
+    @property
+    def indexes(self) -> tuple[InterestIndex | None, ...]:
+        return tuple(getattr(c, "index", None) for c in self.coupons)
+
+    @property
+    def index(self) -> InterestIndex | None:
+        return uniform(self.indexes, "indexes")
+
+    @property
+    def fixed_rates(self) -> tuple[Rate | None, ...]:
+        """Fixed rates, implied from interest amounts for a cash coupon table."""
+        return tuple(
+            c.accrue_rate if isinstance(c, Coupon) else getattr(c, "rate", None)
+            for c in self.coupons
+        )
+
+    @property
+    def fixed_rate(self) -> Rate | None:
+        return uniform(self.fixed_rates, "fixed_rates")
 
     def get_maturity_date(self) -> date:
         """
