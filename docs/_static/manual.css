@@ -1,0 +1,23 @@
+.ft-brand{display:flex;align-items:center;gap:.65rem;letter-spacing:-.055em;font-size:1.55rem;padding-bottom:0}
+.ft-release{display:block;padding:.2rem 1rem .9rem;color:var(--color-foreground-secondary);font: .73rem var(--font-stack--monospace);overflow-wrap:anywhere}
+article h1,article h2,article h3{letter-spacing:-.035em;line-height:1.16}
+article h1{font-weight:750;margin-top:1.7rem}
+article h2{margin-top:2.25rem;padding-top:.8rem;border-top:1px solid var(--color-background-border)}
+article p,article li{line-height:1.68}
+article section>h1+p{font-size:1.12rem;line-height:1.6;color:var(--color-foreground-secondary)}
+article .highlight,article div.cell_input,article div.cell_output,article .admonition{border-radius:.65rem}
+article .highlight pre{padding:1.15rem;font-size:.86rem;line-height:1.58}
+article div.cell_input{padding:0;border:none;background:none}
+article div.cell_output{padding:0;margin:.4rem 0 1.5rem}
+article div.cell_output .output.stream{border-radius:.55rem;border:1px solid #3a99833d;border-left:4px solid #2b947d;background:#4cc39a12}
+article table.docutils{font-variant-numeric:tabular-nums;font-size:.94rem;box-shadow:none}
+article table.docutils th{background:#29806915;color:var(--color-brand-content)}
+article table.docutils td,article table.docutils th{padding:.65rem .85rem}
+article .sig{overflow-wrap:anywhere}
+article .sig-name{color:var(--color-brand-content)}
+article dl.py{margin:1.6rem 0}
+article dd{margin-inline-start:1.25rem}
+.sidebar-tree .caption{letter-spacing:.08em;font-weight:700}
+.sidebar-tree li.current-page>a{border-inline-start:3px solid var(--color-brand-primary);background:#28b29314}
+@media(min-width:82em){.content{width:51rem}}
+@media(max-width:40em){article h1{font-size:2rem}article dd{margin-inline-start:.6rem}}
