@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.derivatives.calculator import Calculator, _swap_pv
 from fintoolsom.derivatives.swaps import (
     NonStartedSimplifiedSwap,
     SimplifiedSwap,
@@ -157,7 +157,7 @@ def test_a_uf_leg_settles_in_uf(market):
     uf_pv = float(
         uf_leg.flows @ market._dfs_at_ordinals(Currency.CLF, uf_leg._payment_ordinals)
     )
-    clp_pv = Calculator._leg_pv(clp_leg, None, market)
+    clp_pv = _swap_pv._leg_pv(clp_leg, None, market)
     expected = (
         market.convert_value_currency(uf_pv, Currency.CLF, REPORTING_CURRENCY) - clp_pv
     )

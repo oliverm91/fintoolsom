@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..swaps.legs import FixedLeg
+from ...cashflows.legs import FixedLeg
 from ._swap_pv import (
     _discounted_on_index_curve,
     _flows_pv,
@@ -39,7 +39,7 @@ def get_simplified_swap_mtm(
 ) -> float:
     """Mark-to-market of a :class:`SimplifiedSwap` in the reporting `currency`.
 
-    Each leg's unpaid flows (:func:`_leg_flows`) are discounted in the leg
+    Each leg's unpaid flows (:func:`~fintoolsom.cashflows.projection.project_flows`) are discounted in the leg
     currency under the swap collateral, and the leg PV is converted at the cash FX rate.
 
     Parameters

@@ -11,7 +11,7 @@ arithmetic: nothing here reads market data.
 | `holidays.py` | Holiday rules: `MonthDayRule`, `OrdinalWeekWeekdayRule`, `LastWeekWeekdayRule`, `FridayEasterRule`, `MondayEasterRule`, `ConsecutiveHolidaySandwichRule` |
 | `adjustments.py` | `FollowingConvention`, `ModifiedFollowingConvention`, `PrecedingConvention`, `ModifiedPrecedingConvention` |
 | `date_counts.py` | Day counts used by `Rate`: `ActualDayCountConvention`, `Days30A/U/E/EISDADayCountConvention` |
-| `time_fractions.py` | `TF_*` year fractions used by swap coupons: Act/360, Act/365, 30/360 variants, Act/Act ISDA and ICMA, NL/365, ... |
+| `time_fractions.py` | Year fractions used by rates and coupons: Act/360, Act/365, 30/360 variants, Act/Act ISDA and ICMA, NL/365, ... |
 | `term.py` | `Term(value, TermUnit, adj_convention)`: a tenor that adjusts its own end date |
 | `schedules.py` | `Tenor("3M")` and `ScheduleGenerator` for coupon schedules with stubs |
 
@@ -54,7 +54,6 @@ ScheduleGenerator().generate_schedule(date(2024, 1, 15), "2Y", "6M", mf)  # coup
   per business day: cheap for settlement lags, about 0.3 ms for a year (`n = 250`).
 - **Time fractions.** `Actual360().get_time_fraction(start, end)` accepts dates
   or aligned lists. `FixedBasis(day_count, base)` adapts existing day counts.
-  The `TF_*` names and `get_day_count_factor` are still available.
   Use `context=AccrualContext(frequency=2, reference_dates=(a, b, c))` for
   Actual/Actual ICMA. Supply nominal boundaries covering the accrual, including
   irregular coupons. The same context carries the termination date for 30E/360 ISDA.

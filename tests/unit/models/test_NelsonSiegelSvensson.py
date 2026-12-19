@@ -4,24 +4,26 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+from fintoolsom.dates import Actual365
 from fintoolsom.fixedIncome import CLBond, Coupon, Coupons
 from fintoolsom.models import NelsonSiegel, NelsonSiegelSvensson
 from fintoolsom.models.NelsonSiegelSvensson import (
     HUMP_PEAK,
     ns_df,
     ns_factors,
+    nss_df,
     nss_factors,
 )
 from fintoolsom.rates import (
-    Rate,
-    RateConvention,
-    CompoundedInterestConvention,
-    ExponentialInterestConvention,
+    Compounded,
+    Continuous,
     InterpolationMethod,
     ModelCurve,
     PillarCurve,
+    Rate,
+    RateConvention,
 )
-from fintoolsom.dates import ActualDayCountConvention
 from tests.factories import clbond_factory
 from tests.factories.rate_factory import comp_act365
 
@@ -29,18 +31,14 @@ from tests.factories.rate_factory import comp_act365
 def _zero_coupon_bond(
     calibration_date: date, years: int, notional: float = 1_000_000
 ) -> CLBond:
-    convention = RateConvention(
-        CompoundedInterestConvention, ActualDayCountConvention, 365
-    )
+    convention = RateConvention(Compounded(), Actual365())
     maturity = calibration_date + timedelta(days=365 * years)
     coupon = Coupon(100, 5, 100, calibration_date, maturity, convention)
     return CLBond(coupons=Coupons([coupon]), currency="clp", notional=notional)
 
 
 def _bonds_irr_list(calibration_date: date) -> list[tuple[CLBond, Rate]]:
-    convention = RateConvention(
-        CompoundedInterestConvention, ActualDayCountConvention, 365
-    )
+    convention = RateConvention(Compounded(), Actual365())
     return [
         (_zero_coupon_bond(calibration_date, 1), Rate(convention, 0.05)),
         (_zero_coupon_bond(calibration_date, 3), Rate(convention, 0.052)),
@@ -65,9 +63,7 @@ def test_nss_calibrate_from_bonds_fits_market_irrs():
 
 def test_nss_calibrate_from_curve_fits_zero_rates():
     curve_date = date(2024, 7, 8)
-    convention = RateConvention(
-        ExponentialInterestConvention, ActualDayCountConvention, 365
-    )
+    convention = RateConvention(Continuous(), Actual365())
     source_nss = NelsonSiegelSvensson()
     (
         source_nss.b0,
@@ -223,9 +219,7 @@ def test_calibrate_from_bonds_converges_on_a_long_second_hump():
     # Powell raised "could not converge" here, then stopped about 12bp off with its
     # loose tolerance. Least squares on the bond residuals recovers the curve.
     calibration_date = date(2024, 7, 8)
-    convention = RateConvention(
-        CompoundedInterestConvention, ActualDayCountConvention, 365
-    )
+    convention = RateConvention(Compounded(), Actual365())
     betas = (0.05, -0.01, 0.01, 0.03)
     bonds_irr_list = []
     for years in (1, 2, 3, 5, 7, 10, 12, 15, 20, 30):
@@ -290,6 +284,15 @@ def test_nelson_siegel_is_svensson_without_the_second_curvature():
     np.testing.assert_allclose(ns.get_df(t), ns_df(t, *ns.get_params()), rtol=1e-15)
     assert ns.get_rate(0.0) == pytest.approx(0.04, abs=1e-15)
     assert ns.get_df(0.0) == 1.0
+
+
+def test_svensson_discount_factors_include_the_second_curvature():
+    t = np.array([0.0, 0.25, 1.0, 5.0, 30.0])
+    model = NelsonSiegelSvensson(0.05, -0.01, 0.02, -0.015, 1.5, 12.0)
+    assert nss_df(0.0, *model.get_params()) == 1.0
+    np.testing.assert_allclose(
+        nss_df(t, *model.get_params()), model.get_df(t), rtol=1e-15
+    )
 
 
 def test_nelson_siegel_curvature_peaks_at_lambda():

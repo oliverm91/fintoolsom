@@ -33,7 +33,7 @@ from __future__ import annotations
 from datetime import date
 from ...dates import AccrualContext
 
-from .legs import FixedLeg, OvernightLeg, TermRateLeg, XCCYFloatingLeg
+from ...cashflows.legs import FixedLeg, OvernightLeg, TermRateLeg, XCCYFloatingLeg
 from ...dates import AdjustmentDateConventionBase
 from ...dates.term import Term
 from ...rates import Rate

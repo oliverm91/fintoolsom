@@ -5,16 +5,17 @@ coupons on 01-03/01-09. Expected values taken from a market valuation tool scree
 """
 
 from datetime import date
+
 import pytest
+
+from fintoolsom.dates import Actual365
 from fintoolsom.fixedIncome import CLBond
-from tests.factories import clbond_factory
 from fintoolsom.rates import (
+    Compounded,
     Rate,
     RateConvention,
-    CompoundedInterestConvention,
 )
-from fintoolsom.dates import ActualDayCountConvention
-
+from tests.factories import clbond_factory
 
 VALUATION_DATE = date(2026, 6, 24)
 
@@ -22,9 +23,7 @@ VALUATION_DATE = date(2026, 6, 24)
 UF_VALUE = 40_804.0
 
 
-IRR_CONVENTION = RateConvention(
-    CompoundedInterestConvention, ActualDayCountConvention, 365
-)
+IRR_CONVENTION = RateConvention(Compounded(), Actual365())
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ Within a reajuste period (day 10 of a month to day 9 of the next, anchored at th
 9th) the UF grows geometrically by a monthly CPI, rounded to 2 decimals. The CPI
 of month *m* is published around the 8th of month *m+1* and governs the period
 from the 10th of *m+1* to the 9th of *m+2*, so levels are known ahead of time up
-to the 9th of next month (see :func:`last_published_date`).
+to the 9th of next month (see :func:`fintoolsom.dates.last_known_uf_date`).
 
 Levels are passed as ``dict[date, float]`` throughout.
 """
@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from ..dates import last_known_uf_date
 from .currencies import Currency, CurrencyPair, FX_Rate, FX_RateData
 
 
@@ -121,30 +120,6 @@ class UFConvention:
         period_days = (next_ninth - base_9).days
         elapsed_days = (end_date - base_9).days
         return (end_level / base_level) ** (period_days / elapsed_days) - 1.0
-
-
-def last_published_date(today: date) -> date:
-    """Last date whose UF is published as of `today`.
-
-    CPI is released on the 8th (or the preceding business day). Before the
-    release the UF is known up to the 9th of the current month; from it, up to
-    the 9th of next month. Load levels only up to this date so the market treats
-    them as known and projects later ones from the curves.
-
-    Parameters
-    ----------
-    today : date
-        As-of date.
-
-    Returns
-    -------
-    date
-
-    See Also
-    --------
-    fintoolsom.dates.last_known_uf_date
-    """
-    return last_known_uf_date(today)
 
 
 def monthly_inflation(levels: dict[date, float], year: int, month: int) -> float:

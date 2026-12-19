@@ -1,35 +1,45 @@
 from datetime import date
-from fintoolsom.derivatives.swaps.coupons import FixedCoupon
-from fintoolsom.fixedIncome import Coupon
-from tests.factories.curve_factory import flat_curve
+
 import pytest
-from fintoolsom.dates import AccrualContext, Actual360, ActualDayCountConvention
+
+from fintoolsom.cashflows.coupons import FixedCoupon
+from fintoolsom.dates import (
+    AccrualContext,
+    Actual360,
+    ActualDayCountConvention,
+    ThirtyE360ISDA,
+)
+from fintoolsom.fixedIncome import Coupon
 from fintoolsom.rates import (
-    Linear,
-    Rate,
-    RateConvention,
-    LinearInterestConvention,
+    CL_BOND_YIELD,
     ICP_CONVENTION,
     SOFR_CONVENTION,
     UF_DEPOSIT,
     US_BOND_YIELD,
-    CL_BOND_YIELD,
     USD_CORPORATE,
+    Linear,
+    Rate,
+    RateConvention,
 )
+from tests.factories.curve_factory import flat_curve
 
 A, B, C = date(2023, 8, 31), date(2024, 2, 29), date(2024, 8, 31)
 
 
 def test_uf_convention():
-    legacy = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
-    assert SOFR_CONVENTION == ICP_CONVENTION == legacy
-    assert UF_DEPOSIT == legacy == RateConvention(Linear(), time_fraction=Actual360())
+    assert SOFR_CONVENTION == ICP_CONVENTION == UF_DEPOSIT
+    assert UF_DEPOSIT == RateConvention(Linear(), time_fraction=Actual360())
     assert Rate(UF_DEPOSIT, 0.05).get_discount_factor(A, B) == pytest.approx(
         1 / (1 + 0.05 * 182 / 360)
     )
     assert RateConvention() == CL_BOND_YIELD
-    with pytest.raises(TypeError):
-        RateConvention(Linear(), Actual360(), 365)
+
+
+def test_convention_requires_a_time_fraction():
+    with pytest.raises(TypeError, match="TimeFraction"):
+        RateConvention(Linear(), ActualDayCountConvention)
+    with pytest.raises(TypeError, match="interest convention"):
+        RateConvention(Actual360(), Actual360())
 
 
 def test_icma_rate_roundtrip():
@@ -63,8 +73,6 @@ def test_schedule_context_is_shared_by_curves_and_coupons():
 
 
 def test_fixed_coupon_preserves_termination_when_context_is_supplied():
-    from fintoolsom.dates import ThirtyE360ISDA
-
     rate = Rate(RateConvention(Linear(), ThirtyE360ISDA()), 0.06)
     ctx = AccrualContext(2, A, B)
     coupon = FixedCoupon(100, 0, A, B, B, rate, context=ctx, termination_date=B)

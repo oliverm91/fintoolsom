@@ -31,11 +31,11 @@ from itertools import combinations, product
 
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.cashflows.legs import SwapLeg
+from fintoolsom.dates import Actual360
 from fintoolsom.dates.adjustments import ModifiedFollowingConvention
 from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import SwapLeg
 from fintoolsom.derivatives.swaps.swaps import Swap
 from fintoolsom.market import (
     Currency,
@@ -49,9 +49,9 @@ from fintoolsom.market import (
 )
 from fintoolsom.market.currencies import CurrencyPair, FX_Rate
 from fintoolsom.rates import (
-    PillarCurve,
     InterpolationMethod,
-    LinearInterestConvention,
+    Linear,
+    PillarCurve,
     Rate,
     RateConvention,
 )
@@ -79,7 +79,7 @@ START_DATES: dict[SwapStatus, date] = {
 
 # ── Conventions ────────────────────────────────────────────────────────────
 
-LIN_ACT360 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN_ACT360 = RateConvention(Linear(), Actual360())
 
 
 def _rate(value: float) -> Rate:
@@ -379,7 +379,6 @@ def build_market() -> Market:
     interest_rates: dict[str, dict[date, Rate]] = {}
     for index in FLOAT_INDEXES.values():
         interest_rates[index.name.upper()] = {d: _rate(FLAT_RATES[index]) for d in days}
-    index_to_rate = {name: name for name in interest_rates}
 
     icp_levels: dict[date, float] = {}
     level = 10_000.0
@@ -402,7 +401,6 @@ def build_market() -> Market:
         risk_free_index=RISKLESS,
         curves=curves,
         interest_rates=interest_rates,
-        index_to_interest_rate_map=index_to_rate,
         indexes_history=histories,
     )
     for ccy, fx in FX_TO_CLP.items():

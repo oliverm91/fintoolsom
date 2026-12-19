@@ -22,9 +22,7 @@ from datetime import date
 
 from ..derivatives.calculator import Calculator, ValuationBatch
 from ..derivatives.forwards import Forward
-from ..derivatives.swaps import Swap
 from ..market.currencies import Currency, CurrencyName, CurrencyPair
-from ..market.index import Index
 from ..market.conventions import FixedLegSpec, FloatingLegSpec
 from ..market.market import Market
 from ..rates import InterpolationMethod, Rate
@@ -445,21 +443,6 @@ class _CurveBuilder:
             ),
             stacklevel=4,  # the caller of build_curves
         )
-
-    def _bootstrap_projection_curve(self, index: Index, swaps: list[Swap]) -> None:
-        """Solve the curve of `index` alone from `swaps`.
-
-        The discount curves the swaps read must already be in the market.
-
-        Raises
-        ------
-        InsufficientQuotesError
-            If the swaps do not pin one distinct new segment each.
-        """
-        if self._solve_group(frozenset({index}), swaps, index.currency) != "solved":
-            raise InsufficientQuotesError(
-                f"Projection curve for '{index.name}' is under-determined by its swaps."
-            )
 
 
 def _forward_notional(forward: Forward, market: Market, currency: Currency) -> float:

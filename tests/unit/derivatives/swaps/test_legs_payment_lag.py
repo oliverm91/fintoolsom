@@ -4,9 +4,9 @@ from typing import Any
 
 import pytest
 
-from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import FixedLeg
+from fintoolsom.cashflows.legs import FixedLeg
 from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.swaps import builders
 from fintoolsom.market import Currency
 from tests.factories.swap_factory import (
     FIXED_RATES,

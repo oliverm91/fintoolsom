@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..swaps.legs import FixedLeg, FloatingLeg, TermRateLeg
-from ._swap_pv import _leg_flows, get_leg_pv
+from ...cashflows.legs import FixedLeg, FloatingLeg, TermRateLeg
+from ...cashflows.projection import project_flows
+from ._swap_pv import get_leg_pv
 
 if TYPE_CHECKING:
     from ...market import Market
@@ -26,7 +27,7 @@ def _rate_sensitive_flows(leg, market: Market) -> tuple[list[date], np.ndarray]:
     replaced by the residual notional at that coupon's start (the next reset),
     and only the spread flows remain.
     """
-    future_payment, flows = _leg_flows(leg, market)
+    future_payment, flows = project_flows(leg, market)
     idx = np.where(future_payment)[0]
     if isinstance(leg, FixedLeg) or len(idx) == 0:
         return [leg.payment_dates[i] for i in idx], flows

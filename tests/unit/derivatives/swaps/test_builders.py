@@ -1,20 +1,22 @@
 from datetime import date
+
 import pytest
-from fintoolsom.dates import ActualDayCountConvention, Days30EDayCountConvention
-from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import _swap_pv
-from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import (
+
+from fintoolsom.cashflows.legs import (
     OvernightLeg,
     TermRateLeg,
     XCCYFloatingLeg,
     _zero_spread,
 )
+from fintoolsom.dates import Actual360, Actual365, ThirtyE360
+from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.calculator import _swap_pv
+from fintoolsom.derivatives.swaps import builders
 from fintoolsom.market import Currency, OvernightRateIndex
 from fintoolsom.market.index import TermRateIndex
 from fintoolsom.rates import (
-    CompoundedInterestConvention,
-    LinearInterestConvention,
+    Compounded,
+    Linear,
     Rate,
     RateConvention,
 )
@@ -27,7 +29,6 @@ from tests.factories.swap_factory import (
     adj_convention,
     build_market,
 )
-
 
 ADJ_CLP = adj_convention(Ccy.CLP)
 
@@ -46,15 +47,13 @@ def _leg(builder, index, start=date(2024, 7, 15), years=2, **kw):
 
 # ── The spread of a leg built without one ───────────────────────────────────
 
-LIN_ACT_365 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 365)
+LIN_ACT_365 = RateConvention(Linear(), Actual365())
 SONIA = OvernightRateIndex("SONIA", currency=Currency.GBP, rate_convention=LIN_ACT_365)
 TERM_30E = TermRateIndex(  # a term rate quoted compounded 30E/360
     "TERM_30E",
     currency=Currency.CLP,
     term=Term(3, TermUnit.M, ADJ_CLP),
-    rate_convention=RateConvention(
-        CompoundedInterestConvention, Days30EDayCountConvention, 360
-    ),
+    rate_convention=RateConvention(Compounded(), ThirtyE360()),
 )
 DEFAULT_SPREAD_CASES = [
     pytest.param(builders.overnight_leg, CAMARA, id="overnight-rate"),
@@ -73,9 +72,7 @@ def test_default_spread_is_zero_and_linear_in_the_index_basis(builder, index):
     own = index.rate_convention
     assert spread.rate == 0.0
     # Linear whatever the index's interest convention: a spread is added, not compounded.
-    assert spread.rate_convention == RateConvention(
-        LinearInterestConvention, own.day_count_convention, own.time_fraction_base
-    )
+    assert spread.rate_convention == RateConvention(Linear(), own.time_fraction)
     assert spread.rate_convention is not own  # the index's convention is not shared
 
 
@@ -90,9 +87,7 @@ def test_every_default_spread_is_a_fresh_rate():
 def test_an_index_without_a_rate_convention_gets_a_linear_act_360_spread():
     spread = _zero_spread(object())
     assert spread.rate == 0.0
-    assert spread.rate_convention == RateConvention(
-        LinearInterestConvention, ActualDayCountConvention, 360
-    )
+    assert spread.rate_convention == RateConvention(Linear(), Actual360())
 
 
 @pytest.mark.parametrize(

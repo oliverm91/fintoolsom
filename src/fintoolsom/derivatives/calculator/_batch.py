@@ -30,7 +30,7 @@ import numpy as np
 
 from ...market.currencies import CurrencyPair
 from ..forwards.forwards import NDF
-from ..swaps.legs import (
+from ...cashflows.legs import (
     FixedLeg,
     FloatingLeg,
     TermRateLeg,
@@ -288,7 +288,7 @@ class ValuationBatch:
         return _Leg(start, self._n_terms, None, cash)
 
     def _unpaid_flows(self, leg, t: int):
-        """_swap_pv._leg_flows when nothing is realised: the mask of the unpaid coupons
+        """project_flows when nothing is realised: the mask of the unpaid coupons
         (None if there is none), their flows left in ``self._flows`` (projected ones
         filled in by each call)."""
         future = leg._payment_ordinals > t

@@ -1,13 +1,15 @@
 import math
 from datetime import date, timedelta
+
 import pytest
+
+from fintoolsom.dates import last_known_uf_date
 from fintoolsom.derivatives.forwards.forwards import NDF
 from fintoolsom.market import Currency, Market, OvernightRateIndex, uf
 from fintoolsom.market.currencies import CurrencyPair
 from fintoolsom.market.quotes import ForwardPointsQuote, ForwardPriceQuote
-from fintoolsom.rates import PillarCurve, InterpolationMethod
+from fintoolsom.rates import InterpolationMethod, PillarCurve
 from tests.factories.curve_factory import curve_from_dfs
-
 
 CLF, CLP, USD = Currency.CLF, Currency.CLP, Currency.USD
 
@@ -54,7 +56,7 @@ def _flat_curve(rate: float, currency: Currency | None = None) -> PillarCurve:
 
 def _market() -> Market:
     # Load only what is published as of T: up to KNOWN_UNTIL.
-    assert uf.last_published_date(T) == KNOWN_UNTIL
+    assert last_known_uf_date(T) == KNOWN_UNTIL
     levels = {
         T + timedelta(days=i): uf_level(T + timedelta(days=i)) for i in range(-60, 6)
     }

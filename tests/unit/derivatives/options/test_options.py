@@ -4,15 +4,16 @@ import numpy as np
 import pytest
 from scipy.special import ndtri
 
+from fintoolsom.derivatives.calculator import Calculator, _options
 from fintoolsom.derivatives.options.options import Call
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.market.currencies import Currency, CurrencyPair
 from fintoolsom.market.volatility_surface import (
     VolatilitySurface,
+)
+from fintoolsom.market.volatility_surface import (
     VolatilitySurfaceInterpolationMethod as Method,
 )
-from fintoolsom.market.currencies import Currency, CurrencyPair
 from tests.factories.curve_factory import flat_curve
-
 
 USDCLP = CurrencyPair(Currency.USD, Currency.CLP)
 
@@ -178,7 +179,7 @@ def test_an_expired_option_is_worth_nothing(curve_date, sample_curve):
 def test_option_rates_are_continuous_act365_of_the_curves_dfs(curve_date, sample_curve):
     foreign = flat_curve(curve_date, 0.04)
     call = Call(1000, 930, date(2025, 1, 8), currency_pair=USDCLP)
-    r, q = Calculator._get_option_rates(call, curve_date, sample_curve, foreign)
+    r, q = _options._get_option_rates(call, curve_date, sample_curve, foreign)
     yf = (call.maturity - curve_date).days / 365
     assert np.exp(-r * yf) == pytest.approx(
         sample_curve.get_df(call.maturity), rel=1e-14

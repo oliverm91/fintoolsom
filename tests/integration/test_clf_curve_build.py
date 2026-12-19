@@ -17,11 +17,12 @@ import pytest
 from fintoolsom.curve_builder import build_curves
 from fintoolsom.curve_builder._keys import _instrument_of
 from fintoolsom.dates import (
-    ActualDayCountConvention,
+    Actual360,
     ModifiedFollowingConvention,
     last_known_uf_date,
 )
 from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.calculator import Calculator
 from fintoolsom.market import (
     CrossCurrencyFixedFloatQuote,
     Currency,
@@ -33,8 +34,7 @@ from fintoolsom.market import (
     UFForward,
     uf,
 )
-from fintoolsom.derivatives.calculator import Calculator
-from fintoolsom.rates import LinearInterestConvention, Rate, RateConvention
+from fintoolsom.rates import Linear, Rate, RateConvention
 from tests.factories.quote_factory import ICP, SOFR, load_quotes, quote_market
 
 T = date(2026, 11, 13)
@@ -42,7 +42,7 @@ NOV9, DEC9 = date(2026, 11, 9), date(2026, 12, 9)
 UF_T, UF_DEC9 = 41_322.93, 41_501.94
 CLFCLP = CurrencyPair(Currency.CLF, Currency.CLP)
 CL = ModifiedFollowingConvention("CL")
-LIN360 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN360 = RateConvention(Linear(), Actual360())
 CHSWC_RATES = {
     2: 0.0205,
     3: 0.0210,

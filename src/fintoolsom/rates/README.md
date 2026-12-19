@@ -4,11 +4,9 @@ Interest rates and the curves used for pricing.
 
 ## Rates (`Rates.py`)
 
-- `RateConvention(interest_convention, day_count_convention, time_fraction_base)`.
-  The default is compounded Act/365.
-- Interest conventions: `LinearInterestConvention`, `CompoundedInterestConvention`
-  and `ExponentialInterestConvention` (continuous).
-- `Rate(rate_convention, value)` gives wealth factors, discount factors, accrued
+- `RateConvention(interest_convention, time_fraction)` combines a compounding
+  rule and a year fraction. The default is annual compounding on Act/365.
+- `Rate(rate_convention, rate)` gives wealth factors, discount factors, accrued
   interest and conversion to another convention. Every method takes a date or a
   list of dates.
 
@@ -18,11 +16,12 @@ annual rate y with m compounding periods the wealth factor is
 `get_df_derivative(y, tau)` and `get_df_second_derivative(y, tau)` differentiate
 the discount factor with respect to the decimal quote.
 
-`RateConvention(Linear(), Actual360())` and
-`RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)`
-are equivalent. Conventions are immutable. Use `rc.time_fraction` and
-`rc.compounding` for all conventions. The legacy day-count and base attributes
-only apply to fixed bases. `Rate.from_discount_factor`, `Rate.from_wealth_factor`
+Use `RateConvention(Linear(), Actual360())` for simple interest on Act/360.
+Conventions are immutable. Inspect `rc.time_fraction` and `rc.compounding`.
+For a fixed basis, `rc.time_fraction.day_count` and `rc.time_fraction.base`
+give the day count and denominator. For a custom day count, pass
+`FixedBasis(day_count, base)` as the time fraction.
+`Rate.from_discount_factor`, `Rate.from_wealth_factor`
 and `rate.convert_to` accept a keyword `context` for schedule-based fractions.
 
 The presets in `rates.conventions` are also exported by `rates`. `CLP_DEPOSIT`
@@ -41,7 +40,7 @@ and `SOFR_CONVENTION`. Index names in the market remain unchanged.
 Replace `r.convert_rate_convention(rc, start, end)` with
 `r = r.convert_to(rc, start, end)`. This preserves the wealth factor.
 To reinterpret the same number in a different convention use `Rate(rc, r.rate)`.
-The deprecated constructor keyword and read-only attribute `rate_value` still work.
+Use `Rate(rc, rate=y)` and read the quote with `r.rate`.
 
 ## Curves
 
@@ -128,12 +127,12 @@ bond.get_duration_from_curve(t, curve)                # a bond's term in errors
 ```python
 from datetime import date
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.dates import Actual360
 from fintoolsom.market import Currency, Market, OvernightInterestPriceIndex
-from fintoolsom.rates import InterpolationMethod, LinearInterestConvention, PillarCurve, Rate, RateConvention
+from fintoolsom.rates import InterpolationMethod, Linear, PillarCurve, Rate, RateConvention
 
 t, one_year, ten_years = date(2024, 7, 8), date(2025, 7, 8), date(2034, 7, 8)
-r = Rate(RateConvention(LinearInterestConvention, ActualDayCountConvention, 360), 0.05)
+r = Rate(RateConvention(Linear(), Actual360()), 0.05)
 r.get_wealth_factor(t, one_year)  # 1 + 0.05 * 365 / 360
 
 pc = InterpolationMethod.PiecewiseConstant

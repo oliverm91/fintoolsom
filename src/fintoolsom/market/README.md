@@ -15,7 +15,7 @@ pricing (`derivatives`) and curve building (`curve_builder`) read from.
 | `market.py` | `Market`: date `t`, FX (history, projected fixings `get_future_fx_rate`, currency conversion), index histories, `risk_free_index`, curves, volatility surfaces |
 | `quotes.py` | Quotes that build their instrument: FX forwards (price or points), IRS/OIS, basis, cross-currency swaps |
 | `conventions.py` | `FixedLegSpec`, `FloatingLegSpec`, `PaymentFrequency`: leg structure used by quotes |
-| `uf.py` | UF (`CLF`) mechanics: publication calendar, CPI reajuste, `uf_rate_data(levels)` |
+| `uf.py` | UF (`CLF`) mechanics: CPI reajuste, `uf_rate_data(levels)` |
 | `volatility_surface.py` | FX volatility surface: two-step interpolation (linear, monotone cubic, vanna-volga, SVI) or eSSVI |
 
 ## Indexes and histories
@@ -86,7 +86,9 @@ A quote's explicit `spot_lag` changes its schedule only.
 
 ## UF
 
-The UF is the currency `CLF`, quoted against CLP as FX. Levels published ahead of
+The UF is the currency `CLF`, quoted against CLP as FX.
+Use `fintoolsom.dates.last_known_uf_date(t)` for the publication cutoff.
+Levels published ahead of
 time (up to the 9th of next month once CPI is out) are read as they are.
 `Market.get_fx_known_until` reports how far they go, and later dates are projected
 from the CLF and CLP curves.

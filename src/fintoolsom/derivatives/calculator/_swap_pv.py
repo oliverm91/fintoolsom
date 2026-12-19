@@ -8,10 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...cashflows.legs import FloatingLeg, TermRateLeg
-from ...cashflows.projection import (
-    project_flows as _leg_flows,
-    _index_history as _index_history,
-)
+from ...cashflows.projection import project_flows
 from ..swaps.swaps import LegSide
 from ...market.currencies import CurrencyPair
 
@@ -60,7 +57,7 @@ def _leg_pv(leg, collateral, market: Market) -> float:
 
 def _flows_pv(leg, collateral, market: Market) -> float:
     """PV of a leg settled in its own currency: every unpaid flow discounted."""
-    future_payment, flows = _leg_flows(leg, market)
+    future_payment, flows = project_flows(leg, market)
     if not future_payment.any():
         return 0.0
     dfs = market._dfs_at_ordinals(
@@ -140,7 +137,7 @@ def _leg_pv_non_deliverable(
     """
     if leg.currency == settlement_currency:
         return _leg_pv(leg, collateral, market)
-    future_payment, flows = _leg_flows(leg, market)
+    future_payment, flows = project_flows(leg, market)
     if not future_payment.any():
         return 0.0
     fx = market._future_fx_rates_at_ordinals(

@@ -1,23 +1,38 @@
 import dataclasses
+from datetime import date
 
 import pytest
+
+from fintoolsom.cashflows.legs import (
+    FixedLeg,
+    OvernightLeg,
+    TermRateLeg,
+    XCCYFloatingLeg,
+)
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.swaps.legs import TermRateLeg, XCCYFloatingLeg
-from fintoolsom.market import Currency
+from fintoolsom.derivatives.forwards.forwards import NDF, Forward
+from fintoolsom.market import Currency, CurrencyPair
 from fintoolsom.market.conventions import (
     FixedLegSpec,
     FloatingLegSpec,
     PaymentFrequency,
 )
+from fintoolsom.market.currencies import FX_Rate
 from fintoolsom.market.quotes import (
     CrossCurrencyFixedFloatQuote,
     CrossCurrencyFloatFloatQuote,
+    ForwardPointsQuote,
+    ForwardPriceQuote,
+    IRBasisQuote,
+    IRSQuote,
     QuotedSide,
 )
 from tests.factories.swap_factory import (
+    CAMARA,
     ICP,
     SOFR,
     SPREAD,
+    TAB_3M,
     TERM_SOFR_3M,
     VAL_DATE,
     Ccy,
@@ -25,7 +40,6 @@ from tests.factories.swap_factory import (
     adj_convention,
     build_market,
 )
-
 
 CLP, USD = Currency.CLP, Currency.USD
 
@@ -137,20 +151,6 @@ def test_xccy_quote_on_a_term_index_builds_a_term_leg():
 
 
 # ── Single-currency swap quotes ─────────────────────────────────────────────
-from datetime import date  # noqa: E402
-
-from fintoolsom.derivatives.forwards.forwards import NDF, Forward  # noqa: E402
-from fintoolsom.derivatives.swaps.legs import FixedLeg, OvernightLeg  # noqa: E402
-from fintoolsom.market import CurrencyPair  # noqa: E402
-from fintoolsom.market.currencies import FX_Rate  # noqa: E402
-from fintoolsom.market.quotes import (  # noqa: E402
-    ForwardPointsQuote,
-    ForwardPriceQuote,
-    IRBasisQuote,
-    IRSQuote,
-)
-from tests.factories.swap_factory import CAMARA, TAB_3M  # noqa: E402
-
 TWO_Y = Term(2, TermUnit.Y, ADJ_CLP)
 USDCLP = CurrencyPair(USD, CLP)
 

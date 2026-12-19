@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fintoolsom.curve_builder import build_curves
 from fintoolsom.dates import (
-    ActualDayCountConvention,
+    Actual360,
     ModifiedFollowingConvention,
 )
 from fintoolsom.dates.term import Term, TermUnit
@@ -36,7 +36,8 @@ from fintoolsom.market.index_history import (
     TermRateHistory,
 )
 from fintoolsom.rates import (
-    LinearInterestConvention,
+    SOFR_CONVENTION,
+    Linear,
     Rate,
     RateConvention,
 )
@@ -56,15 +57,7 @@ def load_quotes(
 
 def quote_market(t: date = QUOTE_DATE) -> Market:
     """Market data the quotes need: SOFR fixing, ICP level, USD/CLP spot; no curves."""
-    sofr_history = OvernightRateHistory(
-        SOFR,
-        {
-            t: Rate(
-                RateConvention(LinearInterestConvention, ActualDayCountConvention, 360),
-                SOFR_FIXING,
-            )
-        },
-    )
+    sofr_history = OvernightRateHistory(SOFR, {t: Rate(SOFR_CONVENTION, SOFR_FIXING)})
     icp_history = OvernightInterestPriceHistory(ICP, {t: 100.0})
     return Market(
         t,
@@ -126,7 +119,7 @@ TERM_TENORS = [
     "25Y",
     "30Y",
 ]
-_LIN360 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+_LIN360 = RateConvention(Linear(), Actual360())
 
 
 def _term_float(

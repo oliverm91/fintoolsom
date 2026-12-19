@@ -13,16 +13,17 @@ from datetime import date
 import numpy as np
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.cashflows import project_flows
+from fintoolsom.cashflows.legs import TermRateLeg
+from fintoolsom.dates import Actual365
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import Calculator, ValuationBatch
+from fintoolsom.derivatives.calculator import Calculator, ValuationBatch, _swap_pv
 from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import TermRateLeg
 from fintoolsom.derivatives.swaps.swaps import Swap
 from fintoolsom.market import Currency, Market, OvernightInterestPriceIndex
 from fintoolsom.market.index import TermRateIndex
 from fintoolsom.rates import (
-    CompoundedInterestConvention,
+    Compounded,
     InterpolationMethod,
     PillarCurve,
     Rate,
@@ -37,9 +38,7 @@ TAB_COMP = TermRateIndex(  # a 3M term rate quoted compounded Act/365
     "TAB_COMP",
     currency=Currency.CLP,
     term=Term(3, TermUnit.M, ADJ),
-    rate_convention=RateConvention(
-        CompoundedInterestConvention, ActualDayCountConvention, 365
-    ),
+    rate_convention=RateConvention(Compounded(), Actual365()),
 )
 PC = InterpolationMethod.PiecewiseConstant
 
@@ -85,7 +84,7 @@ def _expected_interest(leg, curve):
 @pytest.mark.parametrize("index", [TAB_3M, TAB_COMP], ids=["linear", "compounded"])
 def test_a_coupon_accrues_the_index_forward_of_its_fixing_window(index):
     leg, market = _leg(index), _market()
-    _, flows = Calculator._leg_flows(leg, market)
+    _, flows = project_flows(leg, market)
     interest = flows - leg.fixed_flows
     np.testing.assert_allclose(interest, _expected_interest(leg, _steep()), rtol=1e-12)
 
@@ -96,7 +95,7 @@ def test_a_stub_gets_the_three_month_rate_not_a_one_month_rate():
     assert (stub.end_date - stub.start_date).days == 32
     s, e = _window(leg, 0)
     assert (s, e) == (stub.start_date, date(2024, 10, 15))
-    _, flows = Calculator._leg_flows(leg, market)
+    _, flows = project_flows(leg, market)
     three_month = _steep().get_forward_rate(s, e, TAB_3M.rate_convention).rate
     paid = (flows[0] - leg.fixed_flows[0]) / stub.residual * 360 / 32
     assert paid == pytest.approx(three_month, rel=1e-12)
@@ -110,7 +109,7 @@ def test_a_stub_gets_the_three_month_rate_not_a_one_month_rate():
 def test_a_regular_leg_projects_over_its_periods_as_before():
     leg = _leg(months=12)
     assert leg._projects_on_accrual and leg._par_eligible
-    _, flows = Calculator._leg_flows(leg, _market())
+    _, flows = project_flows(leg, _market())
     curve = _steep()
     expected = [
         c.residual * (curve.get_wealth_factor(c.start_date, c.end_date) - 1)
@@ -123,8 +122,8 @@ def test_an_off_window_leg_is_not_valued_at_par():
     leg, market = _leg(), _market()
     assert not leg._projects_on_accrual and not leg._par_eligible
     # Discounted on its own index curve (collateral TAB): the flows, not the par shortcut.
-    pv = Calculator._leg_pv(leg, TAB_3M, market)
-    _, flows = Calculator._leg_flows(leg, market)
+    pv = _swap_pv._leg_pv(leg, TAB_3M, market)
+    _, flows = project_flows(leg, market)
     dfs = _steep().get_dfs(leg.payment_dates)
     assert pv == pytest.approx(float(np.sum(flows * dfs)), rel=1e-14)
 

@@ -6,7 +6,7 @@ from enum import Enum
 
 from ...market.currencies import Currency
 from ...market.index import InterestIndex
-from .legs import SwapLeg
+from ...cashflows.legs import SwapLeg
 
 
 class LegSide(Enum):

@@ -1,7 +1,8 @@
 import pytest
+
 from fintoolsom.curve_builder._keys import _curves_needed, _get_maturity
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.derivatives.calculator import _swap_pv
 from fintoolsom.market import Currency
 from fintoolsom.market.conventions import (
     FixedLegSpec,
@@ -22,7 +23,6 @@ from tests.factories.swap_factory import (
     adj_convention,
     build_market,
 )
-
 
 CLP, USD = Currency.CLP, Currency.USD
 
@@ -84,7 +84,7 @@ def test_non_deliverable_quote_values_through_the_settlement_path():
         is_deliverable=False, payment_currency=CLP, fx_fixing_lag=2
     ).get_instrument()
     usd = swap.pay_leg
-    expected = Calculator._leg_pv(
+    expected = _swap_pv._leg_pv(
         swap.receive_leg, None, market
-    ) - Calculator._leg_pv_non_deliverable(usd, None, market, CLP)
+    ) - _swap_pv._leg_pv_non_deliverable(usd, None, market, CLP)
     assert swap.valuate(market, CLP) == pytest.approx(expected, rel=1e-12)

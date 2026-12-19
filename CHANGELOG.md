@@ -1,3 +1,14 @@
+## v3.0.0 (2026-12-19)
+
+### Breaking changes
+
+- Use `Rate(rc, rate=y)` and `r.rate` in place of the deprecated `rate_value` keyword and attribute.
+- Construct conventions with a time fraction, for example `RateConvention(Linear(), Actual360())`. For a custom day count, pass `FixedBasis(day_count, base)` as the second argument. Read `rc.time_fraction` and, for fixed bases, its `day_count` and `base` attributes.
+- Import `TimeFraction` and concrete fractions such as `Actual360`, `Actual36525`, `Actual365L` and `Thirty360BondBasis` in place of `TimeFractionBase` and the old `TF_*` aliases. Call `get_time_fraction()` in place of `get_coupon_factor()`.
+- Import swap coupons and legs from `fintoolsom.cashflows.coupons` and `fintoolsom.cashflows.legs`. The symbols exported directly by `fintoolsom.derivatives.swaps` remain available.
+- Use `fintoolsom.dates.last_known_uf_date(t)` in place of `market.uf.last_published_date(t)`.
+- Removed the unused `Market.index_to_interest_rate_map` and `Market.interest_rate_to_index_map` fields. Omit the former constructor argument and use named arguments for the remaining market data.
+
 ## v2.0.0 (2026-12-18)
 
 This release adds international bond pricing, floating-rate notes and FX-hedged yields. It also changes how rates are updated and how FX settlement dates enter valuations.

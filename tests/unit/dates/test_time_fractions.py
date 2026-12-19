@@ -6,24 +6,22 @@ basics/date/), which includes the worked cases of the ISDA paper "The
 Actual/Actual Day Count Fraction" (1999). No network access is needed here.
 """
 
-from datetime import date
-
 import pytest
 
 from fintoolsom.dates import (
-    TF_30_360BondBasis,
-    TF_30E_360,
-    TF_30E_360ISDA,
-    TF_Actual30,
-    TF_Actual360,
-    TF_Actual360_25,
-    TF_Actual364,
-    TF_Actual365,
-    TF_Actual365_Long,
-    TF_ActualActualICMA,
-    TF_ActualActualISDA,
-    TF_NL_360,
-    TF_NL_365,
+    NL360,
+    NL365,
+    Actual30,
+    Actual360,
+    Actual364,
+    Actual365,
+    Actual365L,
+    Actual36525,
+    ActualActualICMA,
+    ActualActualISDA,
+    Thirty360BondBasis,
+    ThirtyE360,
+    ThirtyE360ISDA,
 )
 from tests.factories.day_counts import THIRTY_E_360, THIRTY_E_360_ISDA, D, calc360
 
@@ -94,21 +92,20 @@ THIRTY_360_ISDA = [
 
 @pytest.mark.parametrize("start, end, expected", ACT_ACT_ISDA)
 def test_actual_actual_isda(start, end, expected):
-    assert TF_ActualActualISDA().get_day_count_factor(start, end) == pytest.approx(
+    assert ActualActualISDA().get_day_count_factor(start, end) == pytest.approx(
         expected, rel=1e-14
     )
 
 
 def test_actual_actual_isda_is_zero_on_an_empty_period():
     assert (
-        TF_ActualActualISDA().get_day_count_factor(D(2012, 2, 29), D(2012, 2, 29))
-        == 0.0
+        ActualActualISDA().get_day_count_factor(D(2012, 2, 29), D(2012, 2, 29)) == 0.0
     )
 
 
 def test_actual_actual_icma_full_regular_period_is_one_over_frequency():
     # ISDA 1999 paper, semi-annual 1 Nov 2003 - 1 May 2004: 182 / (182 * 2).
-    tf = TF_ActualActualICMA()
+    tf = ActualActualICMA()
     assert tf.get_day_count_factor(D(2003, 11, 1), D(2004, 5, 1), 2) == pytest.approx(
         0.5, rel=1e-15
     )
@@ -119,7 +116,7 @@ def test_actual_actual_icma_full_regular_period_is_one_over_frequency():
 
 
 def test_actual_actual_icma_partial_accrual_inside_a_reference_period():
-    tf = TF_ActualActualICMA()
+    tf = ActualActualICMA()
     # Strata test_actActIcma_singlePeriod: accrued to the day before the coupon date.
     assert tf.get_day_count_factor(
         D(2003, 11, 1),
@@ -140,17 +137,17 @@ def test_actual_actual_icma_partial_accrual_inside_a_reference_period():
 
 @pytest.mark.parametrize("start, end, frequency, expected", ACT_365L)
 def test_actual_365_long(start, end, frequency, expected):
-    assert TF_Actual365_Long().get_day_count_factor(
-        start, end, frequency
-    ) == pytest.approx(expected, rel=1e-15)
+    assert Actual365L().get_day_count_factor(start, end, frequency) == pytest.approx(
+        expected, rel=1e-15
+    )
 
 
 @pytest.mark.parametrize("start, end, days", NL_PAIRS)
 def test_no_leap_conventions_drop_29_february_after_the_start(start, end, days):
-    assert TF_NL_360().get_day_count_factor(start, end) == pytest.approx(
+    assert NL360().get_day_count_factor(start, end) == pytest.approx(
         days / 360, rel=1e-15
     )
-    assert TF_NL_365().get_day_count_factor(start, end) == pytest.approx(
+    assert NL365().get_day_count_factor(start, end) == pytest.approx(
         days / 365, rel=1e-15
     )
 
@@ -158,11 +155,11 @@ def test_no_leap_conventions_drop_29_february_after_the_start(start, end, days):
 @pytest.mark.parametrize("start, end, days", ACTUAL_PAIRS)
 def test_actual_over_fixed_denominators(start, end, days):
     for tf, base in [
-        (TF_Actual360(), 360),
-        (TF_Actual364(), 364),
-        (TF_Actual365(), 365),
-        (TF_Actual30(), 30),
-        (TF_Actual360_25(), 365.25),  # Act/365.25 (Strata ACT_365_25).
+        (Actual360(), 360),
+        (Actual364(), 364),
+        (Actual365(), 365),
+        (Actual30(), 30),
+        (Actual36525(), 365.25),  # Act/365.25 (Strata ACT_365_25).
     ]:
         assert tf.get_day_count_factor(start, end) == pytest.approx(
             days / base, rel=1e-15
@@ -171,25 +168,19 @@ def test_actual_over_fixed_denominators(start, end, days):
 
 @pytest.mark.parametrize("start, end, days", THIRTY_360_ISDA)
 def test_30_360_bond_basis(start, end, days):
-    assert TF_30_360BondBasis().get_day_count_factor(start, end) == pytest.approx(
+    assert Thirty360BondBasis().get_day_count_factor(start, end) == pytest.approx(
         days / 360, rel=1e-15
     )
 
 
 @pytest.mark.parametrize("start, end, days", THIRTY_E_360)
 def test_30e_360(start, end, days):
-    assert TF_30E_360().get_day_count_factor(start, end) == pytest.approx(
+    assert ThirtyE360().get_day_count_factor(start, end) == pytest.approx(
         days / 360, rel=1e-15
     )
 
 
 @pytest.mark.parametrize("start, end, is_termination, days", THIRTY_E_360_ISDA)
 def test_30e_360_isda_matches_reference(start, end, is_termination, days):
-    tf = TF_30E_360ISDA(termination_date=end if is_termination else None)
+    tf = ThirtyE360ISDA(termination_date=end if is_termination else None)
     assert tf.get_day_count_factor(start, end) == pytest.approx(days / 360, rel=1e-15)
-
-
-def test_coupon_factor_defaults_to_the_day_count_factor():
-    tf = TF_Actual360()
-    start, end = date(2024, 1, 15), date(2024, 7, 15)
-    assert tf.get_coupon_factor(start, end) == tf.get_day_count_factor(start, end)

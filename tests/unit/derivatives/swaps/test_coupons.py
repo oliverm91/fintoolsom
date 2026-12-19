@@ -1,7 +1,10 @@
 from datetime import date
 
 import pytest
-from fintoolsom.derivatives.swaps.coupons import FixedCoupon
+
+from fintoolsom.cashflows.coupons import FixedCoupon
+from fintoolsom.dates import ThirtyE360ISDA
+from fintoolsom.rates import Linear, Rate, RateConvention
 from tests.factories.swap_factory import (
     _rate,
 )
@@ -25,13 +28,7 @@ def test_fixed_coupon_carries_fx_fixing_date():
 
 
 def _isda_rate(value: float):
-    from fintoolsom.dates import Days30EISDADayCountConvention
-    from fintoolsom.rates import LinearInterestConvention, Rate, RateConvention
-
-    return Rate(
-        RateConvention(LinearInterestConvention, Days30EISDADayCountConvention, 360),
-        value,
-    )
+    return Rate(RateConvention(Linear(), ThirtyE360ISDA()), value)
 
 
 def test_fixed_coupon_ending_on_the_termination_date_keeps_the_last_of_february():
@@ -45,9 +42,9 @@ def test_fixed_coupon_ending_on_the_termination_date_keeps_the_last_of_february(
 
 
 def test_fixed_leg_from_term_passes_its_termination_date_to_every_coupon():
+    from fintoolsom.cashflows.legs import FixedLeg
     from fintoolsom.dates import ModifiedFollowingConvention
     from fintoolsom.dates.term import Term, TermUnit
-    from fintoolsom.derivatives.swaps.legs import FixedLeg
     from fintoolsom.market import Currency
 
     adj = ModifiedFollowingConvention()

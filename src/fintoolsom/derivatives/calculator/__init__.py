@@ -33,9 +33,7 @@ class Calculator:
     """
 
     # --- FX ---
-    _convert = staticmethod(_fx._convert)
     get_fx_fixings = staticmethod(_fx.get_fx_fixings)
-    _fx_fixings_at_ordinals = staticmethod(_fx._fx_fixings_at_ordinals)
 
     # --- Forwards ---
     get_forward_mtm = staticmethod(_forwards.get_forward_mtm)
@@ -43,10 +41,6 @@ class Calculator:
 
     # --- Options (Garman-Kohlhagen / Black-Scholes for FX) ---
     get_option_log_moneyness = staticmethod(_options.get_option_log_moneyness)
-    _get_option_yf = staticmethod(_options._get_option_yf)
-    _get_option_rates = staticmethod(_options._get_option_rates)
-    _get_option_d1 = staticmethod(_options._get_option_d1)
-    _get_option_d2 = staticmethod(_options._get_option_d2)
     get_option_mtm = staticmethod(_options.get_option_mtm)
     get_option_delta = staticmethod(_options.get_option_delta)
     get_option_gamma = staticmethod(_options.get_option_gamma)
@@ -57,13 +51,8 @@ class Calculator:
     get_mtm_option = staticmethod(_options.get_mtm_option)
 
     # --- Swaps ---
-    _leg_flows = staticmethod(_swap_pv._leg_flows)
-    _index_history = staticmethod(_swap_pv._index_history)
-    _leg_pv = staticmethod(_swap_pv._leg_pv)
-    _leg_pv_non_deliverable = staticmethod(_swap_pv._leg_pv_non_deliverable)
     get_swap_mtm = staticmethod(_swap_pv.get_swap_mtm)
     get_leg_pv = staticmethod(_swap_pv.get_leg_pv)
-    _rate_sensitive_flows = staticmethod(_swap_risk._rate_sensitive_flows)
     get_leg_duration = staticmethod(_swap_risk.get_leg_duration)
     get_leg_dv01 = staticmethod(_swap_risk.get_leg_dv01)
 

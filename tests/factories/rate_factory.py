@@ -1,10 +1,10 @@
 """Rates and rate conventions used across the tests."""
 
-from fintoolsom.dates import ActualDayCountConvention, Days30EDayCountConvention
+from fintoolsom.dates import Actual360, Actual365, ThirtyE360
 from fintoolsom.rates import (
-    CompoundedInterestConvention,
-    ExponentialInterestConvention,
-    LinearInterestConvention,
+    Compounded,
+    Continuous,
+    Linear,
     Rate,
     RateConvention,
 )
@@ -12,22 +12,22 @@ from fintoolsom.rates import (
 
 def lin_act360() -> RateConvention:
     """Linear act/360 (money-market, ICP/SOFR accruals)."""
-    return RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+    return RateConvention(Linear(), Actual360())
 
 
 def lin_30e360() -> RateConvention:
     """Linear 30E/360 (Chilean bond coupon accrual)."""
-    return RateConvention(LinearInterestConvention, Days30EDayCountConvention, 360)
+    return RateConvention(Linear(), ThirtyE360())
 
 
 def comp_act365() -> RateConvention:
     """Annually compounded act/365 (Chilean bond IRR / TERA)."""
-    return RateConvention(CompoundedInterestConvention, ActualDayCountConvention, 365)
+    return RateConvention(Compounded(), Actual365())
 
 
 def exp_act365() -> RateConvention:
     """Continuously compounded act/365."""
-    return RateConvention(ExponentialInterestConvention, ActualDayCountConvention, 365)
+    return RateConvention(Continuous(), Actual365())
 
 
 def rate(value: float, convention: RateConvention | None = None) -> Rate:

@@ -20,7 +20,7 @@ from datetime import date
 import numpy as np
 
 from ...market.currencies import Currency
-from .legs import SwapLeg
+from ...cashflows.legs import SwapLeg
 from .swaps import Swap
 
 

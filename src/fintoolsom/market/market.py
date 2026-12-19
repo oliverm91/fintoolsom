@@ -28,9 +28,6 @@ class Market:
     fx_history: dict[CurrencyPair, FX_RateData] = field(default_factory=dict)
     indexes_history: dict[str, IndexHistory] = field(default_factory=dict)
     interest_rates: dict[str, dict[date, Rate]] = field(default_factory=dict)
-    index_to_interest_rate_map: dict[str, str] = field(default_factory=dict)
-
-    interest_rate_to_index_map: dict[str, str] = field(init=False, default_factory=dict)
 
     # The market's funding index (Chile: ICP): the numeraire its discount curves are
     # built under. Uncollateralised flows in its currency discount on its curve.
@@ -77,11 +74,6 @@ class Market:
         for k in list(self.indexes_history.keys()):
             v = self.indexes_history.pop(k)
             self.indexes_history[k.upper()] = v
-
-        self.interest_rate_to_index_map = {
-            rate_name: index_name
-            for index_name, rate_name in self.index_to_interest_rate_map.items()
-        }
 
     # ── Curves ───────────────────────────────────────────────────────────────
 
@@ -420,7 +412,7 @@ class Market:
         else ``self.t``. A traded pair has nothing loaded after today, so this is
         today; the UF (CLF/CLP) is published ahead of time, so loading its
         published levels makes them known (see
-        :func:`fintoolsom.market.uf.last_published_date`). Rates after this date
+        :func:`fintoolsom.dates.last_known_uf_date`). Rates after this date
         are projected on the curves; do not load assumed levels (e.g. from a
         forecast CPI) unless they are to be treated as fixed.
 

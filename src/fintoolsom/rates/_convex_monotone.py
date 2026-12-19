@@ -167,30 +167,6 @@ def _forwards_at_knots(widths: np.ndarray, averages: np.ndarray) -> np.ndarray:
     return np.concatenate(([first], inner, [last]))
 
 
-def _segment_polynomials(g0: float, g1: float) -> tuple[float, np.ndarray, np.ndarray]:
-    """Forward minus the average, on a segment scaled to ``[0, 1]``.
-
-    `g0` and `g1` are its values at the two ends. Returns the point where the
-    polynomials meet and both, as ``(a, b, c)`` of ``a s^2 + b s + c``. All of them
-    integrate to zero, so the segment keeps its average.
-    """
-    quadratic = np.array([3 * (g0 + g1), -(4 * g0 + 2 * g1), g0])
-    is_flat = abs(g0) < _FLAT_TOLERANCE and abs(g1) < _FLAT_TOLERANCE
-    is_monotone = (g0 > 0 and -2 * g0 <= g1 <= -0.5 * g0) or (
-        g0 < 0 and -0.5 * g0 <= g1 <= -2 * g0
-    )
-    if is_flat or is_monotone:
-        return 0.5, quadratic, quadratic
-    eta, vertex = _shape(g0, g1)
-    left = _parabola(eta, vertex, g0, eta)
-    right = _parabola(eta, vertex, g1, 1 - eta)
-    return (
-        eta,
-        QUADRATICITY * quadratic + (1 - QUADRATICITY) * left,
-        QUADRATICITY * quadratic + (1 - QUADRATICITY) * right,
-    )
-
-
 def _shape(g0: float, g1: float) -> tuple[float, float]:
     """Where the two parabolas meet and their common value there."""
     if (g0 < 0 and g1 > -2 * g0) or (g0 > 0 and g1 < -2 * g0):
@@ -209,15 +185,3 @@ def _shape(g0: float, g1: float) -> tuple[float, float]:
 def _balanced(g0: float, g1: float, eta: float) -> float:
     """Value at `eta` that makes two parabolas from `g0` and to `g1` integrate to 0."""
     return -0.5 * (eta * g0 + (1 - eta) * g1)
-
-
-def _parabola(eta: float, vertex: float, end: float, reach: float) -> np.ndarray:
-    """``a s^2 + b s + c`` with its vertex at ``(eta, vertex)``, `end` `reach` away."""
-    curvature = (end - vertex) / reach**2 if end != vertex else 0.0
-    return np.array([curvature, -2 * curvature * eta, curvature * eta**2 + vertex])
-
-
-def _around(polynomial: np.ndarray, s: float, width: float) -> np.ndarray:
-    """A polynomial of the segment's ``[0, 1]`` as powers of the time since `s`."""
-    a, b, c = polynomial.tolist()
-    return np.array([a / width**2, (2 * a * s + b) / width, a * s**2 + b * s + c])

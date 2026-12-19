@@ -1,25 +1,26 @@
 import math
 from datetime import date, timedelta
+
 import pytest
-from fintoolsom.derivatives.calculator import Calculator
+
+from fintoolsom.cashflows import project_flows
+from fintoolsom.dates import Actual360, Calendar, last_known_uf_date
+from fintoolsom.dates.adjustments import ModifiedFollowingConvention
+from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.calculator import Calculator, _swap_pv
 from fintoolsom.derivatives.forwards.forwards import NDF
 from fintoolsom.derivatives.swaps import builders
 from fintoolsom.derivatives.swaps.swaps import Swap
-from fintoolsom.dates import Calendar
-from fintoolsom.dates.adjustments import ModifiedFollowingConvention
-from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.market import Currency, Market, OvernightRateIndex, uf
 from fintoolsom.market.currencies import CurrencyPair, FX_Rate
 from fintoolsom.rates import (
     InterpolationMethod,
+    Linear,
     PillarCurve,
     Rate,
     RateConvention,
-    LinearInterestConvention,
 )
-from fintoolsom.dates import ActualDayCountConvention
 from tests.factories.curve_factory import curve_from_dfs
-
 
 CLF, CLP, USD = Currency.CLF, Currency.CLP, Currency.USD
 
@@ -66,7 +67,7 @@ def _flat_curve(rate: float, currency: Currency | None = None) -> PillarCurve:
 
 def _market() -> Market:
     # Load only what is published as of T: up to KNOWN_UNTIL.
-    assert uf.last_published_date(T) == KNOWN_UNTIL
+    assert last_known_uf_date(T) == KNOWN_UNTIL
     levels = {
         T + timedelta(days=i): uf_level(T + timedelta(days=i)) for i in range(-60, 6)
     }
@@ -135,7 +136,7 @@ def test_uf_ndf_settles_on_the_uf_of_its_fixing(fixing):
 ADJ = ModifiedFollowingConvention(Calendar(country=CLF.locality.value))
 
 
-LIN = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN = RateConvention(Linear(), Actual360())
 
 
 def _fixed(ccy: Currency, notional: float, rate: float):
@@ -157,9 +158,9 @@ def test_uf_leg_settled_in_clp_is_paid_at_each_payment_uf():
     assert swap.leg_settlement_currency(uf_leg) is CLP
     assert uf_leg.fx_fixing_dates == uf_leg.payment_dates
 
-    _, flows = Calculator._leg_flows(uf_leg, market)
+    _, flows = project_flows(uf_leg, market)
     fx = [_projected(d) for d in uf_leg.payment_dates]  # all after the 9th
     dfs = [CLP_CURVE.get_df(d) for d in uf_leg.payment_dates]
     expected_uf = sum(f * x * df for f, x, df in zip(flows, fx, dfs))
-    expected = expected_uf - Calculator._leg_pv(clp_leg, None, market)
+    expected = expected_uf - _swap_pv._leg_pv(clp_leg, None, market)
     assert swap.valuate(market, CLP) == pytest.approx(expected, rel=1e-10)

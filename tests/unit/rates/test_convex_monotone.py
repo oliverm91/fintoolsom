@@ -3,9 +3,8 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from fintoolsom.rates import PillarCurve, InterpolationMethod
+from fintoolsom.rates import InterpolationMethod, PillarCurve
 from fintoolsom.rates._convex_monotone import (
-    _segment_polynomials,
     convex_monotone_forward,
 )
 
@@ -132,5 +131,8 @@ def test_past_the_last_knot_the_forward_continues_from_its_last_value():
     ],
 )
 def test_degenerate_shapes_stay_finite(g0, g1):
-    eta, left, right = _segment_polynomials(g0, g1)
-    assert np.isfinite([eta, *left, *right]).all()
+    # Equal widths give the middle segment endpoint offsets g0 and g1.
+    forward = convex_monotone_forward(np.arange(4.0), np.array([2 * g0, 0.0, 2 * g1]))
+    assert np.isfinite(forward.c).all()
+    assert np.all(np.diff(forward.x) > 0)
+    assert forward.integrate(1.0, 2.0) == pytest.approx(0.0, abs=1e-14)

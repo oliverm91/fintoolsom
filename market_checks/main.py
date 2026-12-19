@@ -7,7 +7,7 @@ from market_checks.build_quotes import ICP, QUOTE_DATE, SOFR, build_quotes
 from fintoolsom.curve_builder import build_curves
 from fintoolsom.market import IRSQuote, CrossCurrencyFloatFloatQuote, ForwardPointsQuote
 from fintoolsom.market import Currency, CurrencyPair, Market
-from fintoolsom.rates import Rate, RateConvention, LinearInterestConvention
+from fintoolsom.rates import Rate, SOFR_CONVENTION
 from fintoolsom.market.currencies import FX_RateData, FX_Rate
 from fintoolsom.market.index_history import (
     OvernightRateHistory,
@@ -43,17 +43,7 @@ for type_name, qs in by_type.items():
 usd, clp = Currency.USD, Currency.CLP
 sofr, icp = SOFR, ICP
 
-sofr_data = OvernightRateHistory(
-    sofr,
-    {
-        t: Rate(
-            RateConvention(
-                interest_convention=LinearInterestConvention, time_fraction_base=360
-            ),
-            5.25 / 100,
-        )
-    },
-)
+sofr_data = OvernightRateHistory(sofr, {t: Rate(SOFR_CONVENTION, 0.0525)})
 icp_data = OvernightInterestPriceHistory(icp, {t: 100.0})
 cp = CurrencyPair(usd, clp)
 

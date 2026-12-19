@@ -85,9 +85,6 @@ class TimeFraction(ABC):
     def get_day_count_factor(self, start_date: date, end_date: date) -> float:
         pass
 
-    def get_coupon_factor(self, start_date, end_date, *, context=None):
-        return self.get_time_fraction(start_date, end_date, context=context)
-
 
 @dataclass(frozen=True, slots=True)
 class FixedBasis(TimeFraction):
@@ -315,20 +312,3 @@ class ActualActualICMA(TimeFraction):
                 frequency, period_start or start_date, period_end or end_date
             ),
         )
-
-
-# Compatibility with the original names, including the historical 365.25 spelling.
-TimeFractionBase = TimeFraction
-TF_Actual30 = Actual30
-TF_Actual360 = Actual360
-TF_Actual364 = Actual364
-TF_Actual365 = Actual365
-TF_Actual360_25 = Actual36525
-TF_30_360BondBasis = Thirty360BondBasis
-TF_30E_360 = ThirtyE360
-TF_30E_360ISDA = ThirtyE360ISDA
-TF_ActualActualISDA = ActualActualISDA
-TF_ActualActualICMA = ActualActualICMA
-TF_Actual365_Long = Actual365L
-TF_NL_360 = NL360
-TF_NL_365 = NL365

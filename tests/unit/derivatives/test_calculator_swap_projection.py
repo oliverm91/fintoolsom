@@ -1,13 +1,14 @@
 from datetime import date
+
 import pytest
-from fintoolsom.derivatives.calculator import Calculator
-from fintoolsom.derivatives.swaps.coupons import FixedCoupon, OvernightCoupon
-from fintoolsom.derivatives.swaps.legs import FixedLeg, OvernightLeg
+
+from fintoolsom.cashflows.coupons import FixedCoupon, OvernightCoupon
+from fintoolsom.cashflows.legs import FixedLeg, OvernightLeg
+from fintoolsom.dates import Actual360
+from fintoolsom.derivatives.calculator import Calculator, _swap_pv
 from fintoolsom.derivatives.swaps.swaps import Swap
 from fintoolsom.market import Currency, Market, OvernightRateIndex
-from fintoolsom.rates import Rate, RateConvention, LinearInterestConvention
-from fintoolsom.dates import ActualDayCountConvention
-
+from fintoolsom.rates import Linear, Rate, RateConvention
 
 SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
 
@@ -15,9 +16,7 @@ SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
 ZERO_SPREAD = Rate(RateConvention(), 0.0)
 
 
-FIXED_RATE = Rate(
-    RateConvention(LinearInterestConvention, ActualDayCountConvention, 360), 0.03
-)
+FIXED_RATE = Rate(RateConvention(Linear(), Actual360()), 0.03)
 
 
 def _sofr_market(curve_date, sample_curve) -> Market:
@@ -41,7 +40,7 @@ def test_leg_pv_projects_overnight_leg_via_projection_curve(curve_date, sample_c
     )
     leg = OvernightLeg(coupons=[coupon], index=SOFR, spread=ZERO_SPREAD)
 
-    pv = Calculator._leg_pv(leg, None, market)
+    pv = _swap_pv._leg_pv(leg, None, market)
 
     # Overnight coupon accrues the forward WEALTH factor (>1): interest = residual*(wf-1).
     wf_fwd = sample_curve.get_wealth_factor(start_date, end_date)

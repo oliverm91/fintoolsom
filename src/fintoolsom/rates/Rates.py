@@ -1,27 +1,10 @@
-import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Self
 import numpy as np
 
-from ..dates import (
-    AccrualContext,
-    ActualDayCountConvention,
-    DayCountConventionBase,
-    TimeFraction,
-    FixedBasis,
-    ActualFixed,
-    Actual30,
-    Actual360,
-    Actual364,
-    Actual365,
-    Actual36525,
-    Thirty360BondBasis,
-    Thirty360US,
-    ThirtyE360,
-    ThirtyE360ISDA,
-)
+from ..dates import AccrualContext, Actual365, FixedBasis, TimeFraction
 from ..dates.time_fractions import DateArg
 
 
@@ -232,14 +215,6 @@ class Compounded(CompoundedInterestConvention):
         return "comp" if self.frequency == 1 else f"comp({self.frequency})"
 
 
-_ACTUAL = {
-    tf.base: tf
-    for tf in (Actual30(), Actual360(), Actual364(), Actual365(), Actual36525())
-}
-_THIRTY = {
-    tf.day_count: tf
-    for tf in (Thirty360BondBasis(), Thirty360US(), ThirtyE360(), ThirtyE360ISDA())
-}
 _INTEREST = {
     LinearInterestConvention: Linear(),
     CompoundedInterestConvention: Compounded(),
@@ -247,74 +222,27 @@ _INTEREST = {
 }
 
 
-def _legacy_basis(day_count, base):
-    if not isinstance(day_count, type):
-        day_count = type(day_count)
-    if day_count is ActualDayCountConvention:
-        return _ACTUAL.get(base) or ActualFixed(base)
-    if base == 360 and day_count in _THIRTY:
-        return _THIRTY[day_count]
-    if not issubclass(day_count, DayCountConventionBase):
-        raise TypeError("Expected a day-count convention or time fraction.")
-    return FixedBasis(day_count, base)
-
-
-@dataclass(frozen=True, slots=True, init=False)
+@dataclass(frozen=True, slots=True)
 class RateConvention:
-    """Compounding rule and time basis. The legacy (interest, day count, base)
-    constructor is equivalent to passing a fixed time fraction.
-    """
+    """Compounding rule and time fraction, defaulting to annual Act/365."""
 
     interest_convention: InterestConventionBase | type[InterestConventionBase] = field(
-        compare=False
+        default=CompoundedInterestConvention, compare=False
     )
-    time_fraction: TimeFraction
+    time_fraction: TimeFraction = Actual365()
     compounding: InterestConventionBase = field(init=False, repr=False)
 
-    def __init__(
-        self,
-        interest_convention=CompoundedInterestConvention,
-        day_count_convention=None,
-        time_fraction_base=None,
-        *,
-        time_fraction=None,
-    ):
-        if isinstance(day_count_convention, TimeFraction):
-            if time_fraction is not None:
-                raise TypeError("Specify time_fraction only once.")
-            time_fraction, day_count_convention = day_count_convention, None
-        if time_fraction is not None:
-            if day_count_convention is not None or time_fraction_base is not None:
-                raise TypeError(
-                    "A time fraction already defines its day count and basis."
-                )
-            if not isinstance(time_fraction, TimeFraction):
-                raise TypeError("Expected a TimeFraction instance.")
-        else:
-            time_fraction = _legacy_basis(
-                day_count_convention or ActualDayCountConvention,
-                365 if time_fraction_base is None else time_fraction_base,
-            )
-        rule = interest_convention
+    def __post_init__(self):
+        if not isinstance(self.time_fraction, TimeFraction):
+            raise TypeError("Expected a TimeFraction instance.")
+        rule = self.interest_convention
         if isinstance(rule, type):
             rule = _INTEREST.get(rule) or rule()
         elif type(rule) in _INTEREST:
             rule = _INTEREST[type(rule)]
         if not isinstance(rule, InterestConventionBase):
             raise TypeError("Expected an interest convention.")
-        object.__setattr__(self, "interest_convention", interest_convention)
         object.__setattr__(self, "compounding", rule)
-        object.__setattr__(self, "time_fraction", time_fraction)
-
-    @property
-    def day_count_convention(self):
-        """Legacy accessor for fixed bases."""
-        return self.time_fraction.day_count
-
-    @property
-    def time_fraction_base(self):
-        """Legacy accessor for fixed bases."""
-        return self.time_fraction.base
 
     def get_time_fraction(
         self,
@@ -363,59 +291,16 @@ class RateConvention:
         return f"{self.compounding}/{basis}"
 
 
-_RATE_VALUE_DEPRECATION = "Rate.rate_value is deprecated; use Rate.rate instead."
-
-
-def _warn_rate_value() -> None:
-    warnings.warn(_RATE_VALUE_DEPRECATION, DeprecationWarning, stacklevel=3)
-
-
-@dataclass(slots=True, init=False, frozen=True)
+@dataclass(slots=True, frozen=True)
 class Rate:
-    """An interest rate value quoted in a rate convention.
-
-    Parameters
-    ----------
-    rate_convention : RateConvention
-        Interest convention, day count and time-fraction base of the rate.
-    rate : float
-        Rate value as a decimal (``0.05`` for 5%).
-    rate_value : float, optional
-        Deprecated keyword alias of `rate`; emits a ``DeprecationWarning``.
-
-    Raises
-    ------
-    TypeError
-        If neither or both of `rate` and `rate_value` are given.
-    """
+    """A decimal rate (0.05 for 5%) quoted in a rate convention."""
 
     rate_convention: RateConvention
     rate: float
 
-    def __init__(
-        self,
-        rate_convention: RateConvention,
-        rate: float | None = None,
-        *,
-        rate_value: float | None = None,
-    ):
-        if rate_value is not None:
-            _warn_rate_value()
-            if rate is not None:
-                raise TypeError(
-                    "Pass either rate or rate_value (deprecated), not both."
-                )
-            rate = rate_value
-        if rate is None:
-            raise TypeError("Rate() missing required argument: 'rate'.")
-        object.__setattr__(self, "rate_convention", rate_convention)
-        object.__setattr__(self, "rate", rate)
-
-    @property
-    def rate_value(self) -> float:
-        """Deprecated alias of :attr:`rate`; emits a ``DeprecationWarning``."""
-        _warn_rate_value()
-        return self.rate
+    def __post_init__(self):
+        if self.rate is None:
+            raise TypeError("Expected a decimal rate.")
 
     def __copy__(self) -> Self:
         return self.copy()

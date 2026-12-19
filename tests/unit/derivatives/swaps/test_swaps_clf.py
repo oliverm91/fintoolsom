@@ -1,14 +1,14 @@
 from datetime import date
+
 import pytest
-from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.swaps import Swap
-from fintoolsom.dates import Calendar
+
+from fintoolsom.dates import Actual360, Calendar
 from fintoolsom.dates.adjustments import ModifiedFollowingConvention
 from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.swaps import builders
+from fintoolsom.derivatives.swaps.swaps import Swap
 from fintoolsom.market import Currency
-from fintoolsom.rates import Rate, RateConvention, LinearInterestConvention
-from fintoolsom.dates import ActualDayCountConvention
-
+from fintoolsom.rates import Linear, Rate, RateConvention
 
 CLF, CLP, USD = Currency.CLF, Currency.CLP, Currency.USD
 
@@ -16,7 +16,7 @@ CLF, CLP, USD = Currency.CLF, Currency.CLP, Currency.USD
 ADJ = ModifiedFollowingConvention(Calendar(country=CLF.locality.value))
 
 
-LIN = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN = RateConvention(Linear(), Actual360())
 
 
 def _fixed(ccy: Currency, notional: float, rate: float):

@@ -9,7 +9,7 @@ import pytest
 from scipy.optimize import brentq
 from scipy.special import ndtr, ndtri
 
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.derivatives.calculator import Calculator, _options
 from fintoolsom.derivatives.options.options import Put
 from fintoolsom.market import Currency
 from fintoolsom.market.currencies import CurrencyPair
@@ -21,13 +21,15 @@ from fintoolsom.market.volatility_surface import (
     DoubleInterpolationVannaVolga,
     SVIParameters,
     VolatilitySurface,
-    VolatilitySurfaceInterpolationMethod as Method,
     _vanna_volga_anchors,
     calibrate_svi,
     eSSVI,
     svi_total_variance,
     svi_volatility,
     vanna_volga_volatility,
+)
+from fintoolsom.market.volatility_surface import (
+    VolatilitySurfaceInterpolationMethod as Method,
 )
 from tests.factories.curve_factory import flat_curve
 
@@ -480,4 +482,4 @@ def test_atm_column_is_the_option_pricer_forward(curve_date, domestic, foreign):
 @pytest.mark.parametrize("days", DAYS)
 def test_surface_time_is_the_option_pricer_year_fraction(curve_date, days):
     put = _put(SPOT, curve_date + timedelta(days=days))
-    assert Calculator._get_option_yf(put, curve_date) == days / DAYS_IN_YEAR
+    assert _options._get_option_yf(put, curve_date) == days / DAYS_IN_YEAR

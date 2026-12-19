@@ -31,11 +31,3 @@ def test_uf_and_cpi_dates(t, last_known, next_release):
     assert last_known_uf_date(t) == last_known
     assert next_cpi_publication_date(t) == next_release
     assert next_release > t
-
-
-def test_uf_last_published_date_is_last_known_uf_date():
-    from fintoolsom.market import uf
-
-    assert [uf.last_published_date(t) for t, _, _ in UF_DATES] == [
-        last_known for _, last_known, _ in UF_DATES
-    ]

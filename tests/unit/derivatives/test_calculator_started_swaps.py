@@ -14,11 +14,14 @@ Legs carry an explicit spread, so the expected flows include its interest.
 from dataclasses import replace
 from datetime import date
 from typing import Any
+
 import pytest
+
+from fintoolsom.cashflows import project_flows
+from fintoolsom.cashflows.legs import SwapLeg, TermRateLeg
 from fintoolsom.dates.term import Term, TermUnit
-from fintoolsom.derivatives.calculator import Calculator
+from fintoolsom.derivatives.calculator import _swap_pv
 from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import SwapLeg, TermRateLeg
 from fintoolsom.market import Currency
 from tests.factories.swap_factory import (
     CAMARA,
@@ -37,7 +40,6 @@ from tests.factories.swap_factory import (
     build_leg,
     build_market,
 )
-
 
 RUNNING = 1  # coupon index: the 1st coupon is paid, the 2nd is accruing at VAL_DATE
 
@@ -75,7 +77,7 @@ def _sub_leg(leg: SwapLeg, start: int, stop: int | None = None) -> SwapLeg:
 
 
 def _pv(leg: SwapLeg, market) -> float:
-    return Calculator._leg_pv(leg, None, market)
+    return _swap_pv._leg_pv(leg, None, market)
 
 
 def _discount_df(market, currency: Currency, d: date) -> float:
@@ -186,7 +188,7 @@ def test_fixed_term_coupon_keeps_its_notional_repayment():
         and last.amortization == 1_000.0
     )
 
-    _, flows = Calculator._leg_flows(leg, market)
+    _, flows = project_flows(leg, market)
     rate = market.get_index(TAB_3M.name).get_rate(leg.fixing_dates[-1]).rate
     days = (last.end_date - last.start_date).days
     expected = 1_000.0 * (rate + SPREAD.rate) * days / 360 + 1_000.0
@@ -209,7 +211,7 @@ def test_payment_lag_values_both_running_overnight_coupons(index):
     assert ended.end_date < VAL_DATE < ended.payment_date
     assert accruing.start_date < VAL_DATE < accruing.end_date
 
-    mask, flows = Calculator._leg_flows(leg, market)
+    mask, flows = project_flows(leg, market)
     assert mask[3] and mask[4] and not mask[2]
     history, curve = market.get_index(index.name), market.get_index_curve(index)
     spread = SPREAD.get_accrued_interest

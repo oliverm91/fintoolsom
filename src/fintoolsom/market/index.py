@@ -6,8 +6,8 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from .currencies import Currency
-from ..dates import ActualDayCountConvention, Calendar, get_calendar
-from ..rates import LinearInterestConvention, RateConvention
+from ..dates import Actual360, Calendar, get_calendar
+from ..rates import Linear, RateConvention
 
 if TYPE_CHECKING:
     from ..dates.term import Term
@@ -82,7 +82,7 @@ class InterestIndex(ABC):
 
 
 def _linear_act_360() -> RateConvention:
-    return RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+    return RateConvention(Linear(), Actual360())
 
 
 @dataclass(eq=False)

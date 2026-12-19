@@ -1,16 +1,15 @@
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention, ModifiedFollowingConvention
+from fintoolsom.dates import Actual360, Actual365, ModifiedFollowingConvention
 from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.market import (
     Currency,
     InterestIndex,
-    OvernightRateIndex,
     OvernightInterestPriceIndex,
+    OvernightRateIndex,
 )
 from fintoolsom.market.index import TermRateIndex
-from fintoolsom.rates import LinearInterestConvention, RateConvention
-
+from fintoolsom.rates import Linear, RateConvention
 
 SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
 
@@ -28,7 +27,7 @@ TERM3M = TermRateIndex(
     currency=Currency.USD,
     term=Term(3, TermUnit.M, ModifiedFollowingConvention("US")),
 )
-LIN_ACT_360 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN_ACT_360 = RateConvention(Linear(), Actual360())
 
 
 @pytest.mark.parametrize("index", [SOFR, ICP, TERM3M], ids=lambda i: i.name)
@@ -43,7 +42,7 @@ def test_each_index_gets_its_own_default_rate_convention():
 
 
 def test_the_rate_convention_is_keyword_only_and_not_part_of_the_identity():
-    act_365 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 365)
+    act_365 = RateConvention(Linear(), Actual365())
     sonia = OvernightRateIndex("SONIA", currency=Currency.GBP, rate_convention=act_365)
     assert sonia.rate_convention is act_365
     with pytest.raises(TypeError):  # name and term are the only positional fields

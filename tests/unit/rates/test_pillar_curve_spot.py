@@ -6,14 +6,14 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.dates import Actual360, Actual365
 from fintoolsom.market.currencies import Currency, CurrencyName
 from fintoolsom.market.index import OvernightRateIndex
 from fintoolsom.rates import (
-    ExponentialInterestConvention,
-    PillarCurve,
+    Continuous,
     InterpolationMethod,
-    LinearInterestConvention,
+    Linear,
+    PillarCurve,
     Rate,
     RateConvention,
 )
@@ -28,12 +28,8 @@ KNOTS = [
     T + timedelta(days=730),
 ]
 FWDS = np.array([0.055, 0.052, 0.050, 0.045])  # continuously compounded, act/365
-CONTINUOUS = RateConvention(
-    ExponentialInterestConvention, ActualDayCountConvention, 365
-)
-SPOT = Rate(
-    RateConvention(LinearInterestConvention, ActualDayCountConvention, 360), 0.053
-)
+CONTINUOUS = RateConvention(Continuous(), Actual365())
+SPOT = Rate(RateConvention(Linear(), Actual360()), 0.053)
 
 
 def _curve(

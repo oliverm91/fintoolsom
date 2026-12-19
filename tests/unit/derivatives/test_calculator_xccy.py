@@ -1,11 +1,14 @@
 from dataclasses import replace
 from datetime import date
 from typing import Any
+
 import pytest
-from fintoolsom.derivatives.calculator import Calculator
+
+from fintoolsom.cashflows import project_flows
+from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.calculator import _swap_pv
 from fintoolsom.derivatives.swaps import builders
 from fintoolsom.derivatives.swaps.swaps import Swap
-from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.market import Currency
 from fintoolsom.market.currencies import CurrencyPair
 from tests.factories.swap_factory import (
@@ -25,7 +28,6 @@ from tests.factories.swap_factory import (
     adj_convention,
     build_market,
 )
-
 
 USD, CLP = Currency.USD, Currency.CLP
 
@@ -104,15 +106,15 @@ def test_deliverable_xccy_leg_discounts_its_own_flows_in_its_own_currency(market
         f * _df(market, USD, c.payment_date)
         for f, c in zip(_xccy_flows(market, leg), leg.coupons)
     )
-    assert Calculator._leg_pv(leg, None, market) == pytest.approx(expected, rel=1e-12)
+    assert _swap_pv._leg_pv(leg, None, market) == pytest.approx(expected, rel=1e-12)
 
 
 def test_deliverable_swap_converts_each_leg_pv_at_cash_fx(market):
     usd, clp = _xccy_usd(), _fixed(Ccy.CLP)
     swap = Swap(receive_leg=usd, pay_leg=clp, is_deliverable=True)
-    expected = _cash(market) * Calculator._leg_pv(
-        usd, None, market
-    ) - Calculator._leg_pv(clp, None, market)
+    expected = _cash(market) * _swap_pv._leg_pv(usd, None, market) - _swap_pv._leg_pv(
+        clp, None, market
+    )
     assert swap.valuate(market, CLP) == pytest.approx(expected, rel=1e-12)
     assert swap.valuate(market, USD) == pytest.approx(
         expected / _cash(market), rel=1e-12
@@ -126,7 +128,7 @@ def test_non_deliverable_projects_fx_to_each_fixing_date(market):
         for f, fix, c in zip(_xccy_flows(market, usd), usd.fx_fixing_dates, usd.coupons)
     )
     swap = Swap(receive_leg=usd, pay_leg=clp, payment_currency=CLP)
-    expected = expected_usd_leg - Calculator._leg_pv(clp, None, market)
+    expected = expected_usd_leg - _swap_pv._leg_pv(clp, None, market)
     assert swap.valuate(market, CLP) == pytest.approx(expected, rel=1e-12)
 
 
@@ -151,7 +153,7 @@ def test_flow_with_fx_fixed_but_not_paid_uses_the_realised_fixing(market):
     assert realised == pytest.approx(SPOT * PAST_FX_FACTOR)
 
     only_running = replace(leg, coupons=[c])
-    pv = Calculator._leg_pv_non_deliverable(only_running, None, market, CLP)
+    pv = _swap_pv._leg_pv_non_deliverable(only_running, None, market, CLP)
     assert pv == pytest.approx(
         c.flow * realised * _df(market, CLP, c.payment_date), rel=1e-12
     )
@@ -162,9 +164,7 @@ def test_fixing_on_valuation_date_uses_todays_fixing(market):
         Ccy.USD, SwapStatus.STARTED, fx_fixing_lag=2
     )  # fixes 2024-07-08 == VAL_DATE
     c = next(c for c in leg.coupons if c.fx_fixing_date == VAL_DATE)
-    pv = Calculator._leg_pv_non_deliverable(
-        replace(leg, coupons=[c]), None, market, CLP
-    )
+    pv = _swap_pv._leg_pv_non_deliverable(replace(leg, coupons=[c]), None, market, CLP)
     assert pv == pytest.approx(
         c.flow * SPOT * _df(market, CLP, c.payment_date), rel=1e-12
     )
@@ -175,18 +175,14 @@ def test_paid_flow_is_dropped_even_though_its_fx_was_fixed(market):
     paid = [c for c in leg.coupons if c.payment_date <= VAL_DATE]
     assert paid
     assert (
-        Calculator._leg_pv_non_deliverable(
-            replace(leg, coupons=paid), None, market, CLP
-        )
+        _swap_pv._leg_pv_non_deliverable(replace(leg, coupons=paid), None, market, CLP)
         == 0.0
     )
 
 
 def test_started_non_deliverable_xccy_leg_mixes_realised_and_forward_fixings(market):
     leg = _xccy_usd(SwapStatus.STARTED, fx_fixing_lag=3)
-    mask, flows = Calculator._leg_flows(
-        leg, market
-    )  # leg-currency flows (tested elsewhere)
+    mask, flows = project_flows(leg, market)  # leg-currency flows (tested elsewhere)
     unpaid = [c for c, m in zip(leg.coupons, mask) if m]
     assert unpaid[0].fx_fixing_date < VAL_DATE < unpaid[0].payment_date
     fx = [
@@ -198,13 +194,13 @@ def test_started_non_deliverable_xccy_leg_mixes_realised_and_forward_fixings(mar
     expected = sum(
         f * x * _df(market, CLP, c.payment_date) for f, x, c in zip(flows, fx, unpaid)
     )
-    assert Calculator._leg_pv_non_deliverable(leg, None, market, CLP) == pytest.approx(
+    assert _swap_pv._leg_pv_non_deliverable(leg, None, market, CLP) == pytest.approx(
         expected, rel=1e-12
     )
 
 
 def test_non_deliverable_leg_in_the_settlement_currency_is_plain(market):
     clp = _fixed(Ccy.CLP)
-    assert Calculator._leg_pv_non_deliverable(
-        clp, None, market, CLP
-    ) == Calculator._leg_pv(clp, None, market)
+    assert _swap_pv._leg_pv_non_deliverable(clp, None, market, CLP) == _swap_pv._leg_pv(
+        clp, None, market
+    )

@@ -107,20 +107,8 @@ def test_rate_holds_its_value_in_rate():
     assert r.copy().rate == 0.05
     with pytest.raises(TypeError):
         Rate(lin_act360())
-
-
-def test_rate_value_is_a_deprecated_alias():
-    r = Rate(RateConvention(), 0.05)
-    deprecated = r"Rate\.rate_value is deprecated; use Rate\.rate"
-    with pytest.warns(DeprecationWarning, match=deprecated):
-        assert r.rate_value == 0.05
-    with pytest.raises((AttributeError, TypeError)):
-        r.rate_value = 0.07
-    assert r.rate == 0.05
-    with pytest.warns(DeprecationWarning, match="use Rate.rate instead"):
-        assert Rate(RateConvention(), rate_value=0.04).rate == 0.04
-    with pytest.raises(TypeError, match="not both"), pytest.warns(DeprecationWarning):
-        Rate(RateConvention(), 0.05, rate_value=0.04)
+    with pytest.raises(TypeError):
+        Rate(lin_act360(), None)
 
 
 def test_rate_copy_is_independent_from_original():
@@ -130,7 +118,7 @@ def test_rate_copy_is_independent_from_original():
     with pytest.raises(AttributeError):
         duplicate.rate_convention.time_fraction = comp_act365().time_fraction
     assert original.rate == 0.05
-    assert original.rate_convention.time_fraction_base == 360
+    assert original.rate_convention.time_fraction.base == 360
 
 
 def test_rate_accrued_interest_and_vectorised_discount_factors():

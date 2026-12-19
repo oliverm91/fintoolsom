@@ -1,4 +1,4 @@
-from .coupons import (
+from ...cashflows.coupons import (
     SwapCoupon,
     FixedCoupon,
     FloatingCoupon,
@@ -6,7 +6,7 @@ from .coupons import (
     OvernightCoupon,
     XCCYCoupon,
 )
-from .legs import (
+from ...cashflows.legs import (
     SwapLeg,
     FixedLeg,
     FloatingLeg,

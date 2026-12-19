@@ -12,14 +12,17 @@ Two kinds of checks, neither reusing the calculator's code paths:
 """
 
 from __future__ import annotations
+
 from datetime import date, timedelta
+
 import pytest
-from fintoolsom.derivatives.calculator import Calculator
+
+from fintoolsom.cashflows.legs import FixedLeg, TermRateLeg
+from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.calculator import Calculator, _swap_pv
 from fintoolsom.derivatives.forwards.forwards import NDF, Forward
 from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.legs import FixedLeg, TermRateLeg
 from fintoolsom.derivatives.swaps.swaps import Swap
-from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.market import Currency
 from fintoolsom.market.currencies import CurrencyPair
 from tests.factories.swap_factory import (
@@ -47,7 +50,6 @@ from tests.factories.swap_factory import (
     swap_cases,
     uf_level,
 )
-
 
 CLP, USD, CLF = Currency.CLP, Currency.USD, Currency.CLF
 
@@ -214,7 +216,7 @@ def test_floating_leg_on_its_own_curve_is_worth_notional_at_start(index):
     # sum N (P(s)/P(e) - 1) P(e) + N P(e_n) telescopes to N P(s_0).
     leg = _float_leg(index)
     assert leg.payment_dates == leg.end_dates
-    pv = Calculator._leg_pv(leg, index, MARKET)  # discounted on the index curve
+    pv = _swap_pv._leg_pv(leg, index, MARKET)  # discounted on the index curve
     assert pv == pytest.approx(N * _df(index, leg.start_dates[0]), rel=1e-12)
 
 
@@ -224,7 +226,7 @@ def test_spread_adds_its_annuity():
         N * SPREAD.rate * _yf360(c.start_date, c.end_date) * _df(CAMARA, c.payment_date)
         for c in spread.coupons
     )
-    diff = Calculator._leg_pv(spread, CAMARA, MARKET) - Calculator._leg_pv(
+    diff = _swap_pv._leg_pv(spread, CAMARA, MARKET) - _swap_pv._leg_pv(
         plain, CAMARA, MARKET
     )
     assert diff == pytest.approx(annuity, rel=1e-12)
@@ -242,9 +244,7 @@ def test_started_overnight_leg_is_worth_notional_grown_by_realised_fixings(index
     else:
         growth = _compounded(CAMARA, running.start_date, T)
     assert growth > 1
-    assert Calculator._leg_pv(leg, index, MARKET) == pytest.approx(
-        N * growth, rel=1e-12
-    )
+    assert _swap_pv._leg_pv(leg, index, MARKET) == pytest.approx(N * growth, rel=1e-12)
 
 
 def test_started_term_leg_is_worth_its_fixed_coupons_plus_notional_at_the_last_fixed_end():
@@ -261,7 +261,7 @@ def test_started_term_leg_is_worth_its_fixed_coupons_plus_notional_at_the_last_f
         for c in fixed
     )
     expected += N * _df(TAB_3M, fixed[-1].end_date)
-    assert Calculator._leg_pv(leg, TAB_3M, MARKET) == pytest.approx(expected, rel=1e-12)
+    assert _swap_pv._leg_pv(leg, TAB_3M, MARKET) == pytest.approx(expected, rel=1e-12)
 
 
 def test_par_swap_is_worth_zero():

@@ -4,12 +4,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.dates import Actual360
 from fintoolsom.market import Currency, Market, OvernightRateIndex
 from fintoolsom.market.currencies import CurrencyPair, FX_Rate, FX_RateData
-from fintoolsom.rates import LinearInterestConvention, Rate, RateConvention
+from fintoolsom.rates import Linear, Rate, RateConvention
 
-LIN360 = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+LIN360 = RateConvention(Linear(), Actual360())
 N = 1_000_000.0
 
 

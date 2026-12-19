@@ -5,11 +5,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.dates import Actual360, Actual365
 from fintoolsom.rates import (
-    CompoundedInterestConvention,
+    Compounded,
     InterpolationMethod,
-    LinearInterestConvention,
+    Linear,
     PillarCurve,
     Rate,
     RateConvention,
@@ -42,10 +42,8 @@ def test_from_dfs_needs_one_df_per_date():
 
 
 def test_from_zero_rates_reads_each_rate_in_its_own_convention():
-    linear = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
-    compounded = RateConvention(
-        CompoundedInterestConvention, ActualDayCountConvention, 365
-    )
+    linear = RateConvention(Linear(), Actual360())
+    compounded = RateConvention(Compounded(), Actual365())
     rates = [
         Rate(linear if i % 2 else compounded, 0.04 + 0.001 * i)
         for i in range(len(PILLARS))

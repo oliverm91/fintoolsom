@@ -7,8 +7,7 @@ from copy import deepcopy
 from datetime import date
 from pathlib import Path
 
-from fintoolsom.dates import ModifiedFollowingConvention
-from fintoolsom.dates.date_counts import ActualDayCountConvention
+from fintoolsom.dates import Actual360, ModifiedFollowingConvention
 from fintoolsom.dates.term import Term, TermUnit
 from fintoolsom.market import (
     Currency,
@@ -27,8 +26,8 @@ from fintoolsom.market.localities import Locality
 from fintoolsom.rates import (
     Rate,
     RateConvention,
-    LinearInterestConvention,
-    CompoundedInterestConvention,
+    Linear,
+    Compounded,
 )
 
 
@@ -46,14 +45,8 @@ _CURRENCY: dict[str, Currency] = {
 
 _INDEX = {"SOFR": SOFR, "ICP": ICP}
 
-_RATE_DC_BASE: dict[str, tuple] = {
-    "TF_Actual360": (ActualDayCountConvention, 360),
-}
-
-_INTEREST_CONVENTION = {
-    "Linear": LinearInterestConvention,
-    "Compounded": CompoundedInterestConvention,
-}
+_TIME_FRACTIONS = {"TF_Actual360": Actual360()}
+_INTEREST_CONVENTION = {"Linear": Linear(), "Compounded": Compounded()}
 
 
 # ── Private helpers ──────────────────────────────────────────────────────────
@@ -76,9 +69,8 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def _fixed_spec(leg: dict, adj_conv, dc_key: str) -> FixedLegSpec:
-    dcc, base = _RATE_DC_BASE[dc_key]
     interest_conv = _INTEREST_CONVENTION[leg.get("interest_convention", "Linear")]
-    rate_conv = RateConvention(interest_conv, dcc, base)
+    rate_conv = RateConvention(interest_conv, _TIME_FRACTIONS[dc_key])
     return FixedLegSpec(
         currency=_CURRENCY[leg["currency"]],
         payment_frequency=PaymentFrequency[leg["payment_frequency"]],
@@ -94,9 +86,7 @@ def _float_spec(leg: dict, adj_conv) -> FloatingLegSpec:
     spread_value = float(leg.get("spread_bps", leg.get("spread", 0))) / 10_000
 
     spread = Rate(
-        RateConvention(
-            interest_convention=LinearInterestConvention, time_fraction_base=360
-        ),
+        RateConvention(Linear(), Actual360()),
         spread_value,
     )
     return FloatingLegSpec(

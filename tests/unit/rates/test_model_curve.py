@@ -7,12 +7,12 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from fintoolsom.dates import ActualDayCountConvention
+from fintoolsom.dates import Actual365
 from fintoolsom.market import Currency, Market, OvernightRateIndex
 from fintoolsom.models import NelsonSiegel, NelsonSiegelSvensson
 from fintoolsom.rates import (
+    Continuous,
     Curve,
-    ExponentialInterestConvention,
     ModelCurve,
     RateConvention,
     TermStructureModel,
@@ -23,9 +23,7 @@ T = date(2024, 7, 8)
 HORIZON = T + timedelta(days=365 * 30)
 DATES = [T + timedelta(days=n) for n in (0, 1, 30, 365, 1830, 3650, 7300, 12000)]
 YEARS = np.array([(d - T).days / 365 for d in DATES])
-CONTINUOUS = RateConvention(
-    ExponentialInterestConvention, ActualDayCountConvention, 365
-)
+CONTINUOUS = RateConvention(Continuous(), Actual365())
 
 
 def _nss() -> NelsonSiegelSvensson:

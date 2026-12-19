@@ -1,43 +1,41 @@
 import itertools
 import math
-import pytest
 from datetime import date, timedelta
-from fintoolsom.market import (
-    Currency,
-    OvernightRateIndex,
-    TermRateIndex,
-    OvernightInterestPriceIndex,
-    Term,
-    TermUnit,
-    IndexHistory,
-    InterestHistory,
-    RateHistory,
-    OvernightRateHistory,
-    TermRateHistory,
-    PriceHistory,
-    OvernightInterestPriceHistory,
-)
-from fintoolsom.rates import (
-    CompoundedInterestConvention,
-    Rate,
-    RateConvention,
-    LinearInterestConvention,
-)
+
+import pytest
+
 from fintoolsom.dates import (
-    ActualDayCountConvention,
+    Actual360,
+    Actual365,
     Calendar,
     ModifiedFollowingConvention,
 )
-
-
-RATE_5PCT = Rate(
-    RateConvention(LinearInterestConvention, ActualDayCountConvention, 365), 0.05
+from fintoolsom.market import (
+    Currency,
+    IndexHistory,
+    InterestHistory,
+    OvernightInterestPriceHistory,
+    OvernightInterestPriceIndex,
+    OvernightRateHistory,
+    OvernightRateIndex,
+    PriceHistory,
+    RateHistory,
+    Term,
+    TermRateHistory,
+    TermRateIndex,
+    TermUnit,
+)
+from fintoolsom.rates import (
+    Compounded,
+    Linear,
+    Rate,
+    RateConvention,
 )
 
+RATE_5PCT = Rate(RateConvention(Linear(), Actual365()), 0.05)
 
-RATE_3PCT = Rate(
-    RateConvention(LinearInterestConvention, ActualDayCountConvention, 365), 0.03
-)
+
+RATE_3PCT = Rate(RateConvention(Linear(), Actual365()), 0.03)
 
 
 # Mon–Fri week
@@ -305,18 +303,18 @@ def test_overnight_price_history_spot_overnight_rate_uses_last_realized_step():
     wf = h.values[D2] / h.values[D1]
     expected = (wf - 1) / ((D2 - D1).days / 360)
     assert r.rate == pytest.approx(expected)
-    assert r.rate_convention.time_fraction_base == 360
+    assert r.rate_convention.time_fraction.base == 360
 
 
 def test_overnight_price_history_spot_overnight_rate_uses_the_index_convention():
-    act365 = RateConvention(CompoundedInterestConvention, ActualDayCountConvention, 365)
+    act365 = RateConvention(Compounded(), Actual365())
     index = OvernightInterestPriceIndex(
         "IDX", currency=Currency.CLP, rate_convention=act365
     )
     h = OvernightInterestPriceHistory(index=index, values={D0: 35000.0, D1: 35004.0})
     r = h.spot_overnight_rate(D1)
     assert r.rate == pytest.approx((35004.0 / 35000.0) ** (365 / (D1 - D0).days) - 1)
-    assert r.rate_convention.interest_convention is CompoundedInterestConvention
+    assert r.rate_convention == act365
     assert (
         r.rate_convention is not index.rate_convention
     )  # a copy: the index is not exposed
@@ -328,11 +326,7 @@ def test_overnight_price_history_spot_overnight_rate_uses_the_index_convention()
 
 def test_price_index_defaults_to_linear_act_360():
     rc = ICP.rate_convention
-    assert (rc.interest_convention, rc.day_count_convention, rc.time_fraction_base) == (
-        LinearInterestConvention,
-        ActualDayCountConvention,
-        360,
-    )
+    assert rc == RateConvention(Linear(), Actual360())
     assert (
         OvernightInterestPriceIndex("X").rate_convention is not rc
     )  # no shared default

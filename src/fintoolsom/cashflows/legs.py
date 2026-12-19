@@ -7,10 +7,15 @@ from typing import cast
 
 import numpy as np
 
-from fintoolsom.rates.Rates import LinearInterestConvention, Rate, RateConvention
+from fintoolsom.rates.Rates import Linear, Rate, RateConvention
 
 from .coupons import FixedCoupon, OvernightCoupon, TermRateCoupon, XCCYCoupon
-from ..dates import AccrualContext, AdjustmentDateConventionBase, ScheduleGenerator
+from ..dates import (
+    AccrualContext,
+    Actual360,
+    AdjustmentDateConventionBase,
+    ScheduleGenerator,
+)
 from ..dates.date_counts import date_ordinals
 from ..dates.term import Term
 from ..market.currencies import Currency
@@ -37,12 +42,8 @@ def _zero_spread(index: InterestIndex) -> Rate:
     spread later, such as a 1bp bump. Each call returns a new :class:`Rate`.
     """
     convention = getattr(index, "rate_convention", None)
-    if convention is None:
-        return Rate(
-            RateConvention(LinearInterestConvention, time_fraction_base=360), 0.0
-        )
-    basis = RateConvention(LinearInterestConvention, convention.time_fraction)
-    return Rate(basis, 0.0)
+    fraction = convention.time_fraction if convention is not None else Actual360()
+    return Rate(RateConvention(Linear(), fraction), 0.0)
 
 
 def _interest_from_window(

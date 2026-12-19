@@ -1,10 +1,12 @@
 from datetime import date
 from typing import Any
+
 import pytest
-from fintoolsom.derivatives.swaps import builders
-from fintoolsom.derivatives.swaps.coupons import XCCYCoupon
-from fintoolsom.derivatives.swaps.legs import OvernightLeg, XCCYFloatingLeg
+
+from fintoolsom.cashflows.coupons import XCCYCoupon
+from fintoolsom.cashflows.legs import OvernightLeg, XCCYFloatingLeg
 from fintoolsom.dates.term import Term, TermUnit
+from fintoolsom.derivatives.swaps import builders
 from fintoolsom.market import Currency
 from tests.factories.swap_factory import (
     FIXED_RATES,
@@ -19,7 +21,6 @@ from tests.factories.swap_factory import (
     _rate,
     adj_convention,
 )
-
 
 USD, CLP = Currency.USD, Currency.CLP
 
