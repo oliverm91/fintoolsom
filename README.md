@@ -35,6 +35,9 @@ for preset yields, deposit conventions and the migration to immutable rates.
 use the same [cash flow projections](src/fintoolsom/cashflows/README.md) as swaps.
 They also support discount margins and separate projection and discount sensitivities.
 
+Use [`Bond.get_swapped_yield`](src/fintoolsom/fixedIncome/README.md#fx-hedged-yield)
+for the yield of fixed or projected payments hedged into another currency.
+
 ### Chilean bonds
 
 A `CLBond` is its coupon table on base 100 ([`fixedIncome`](src/fintoolsom/fixedIncome/README.md)).

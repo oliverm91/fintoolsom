@@ -20,6 +20,70 @@ The defaults are linear Act/30 for CLP and Act/360 for UF (CLF) and USD.
 DV01 is the derivative per bp of the quoted rate, monthly for a CLP deposit.
 Duration remains in years. `Coupon` accepts a keyword `context` for schedule-based accruals.
 
+## Coupon access
+
+Both `Coupons` and floating schedules support indexing, slicing, iteration and
+`len`. For example, `bond.coupons[0]` gives the first contractual coupon.
+The existing `bond.coupons.coupons` list is still available.
+
+- `bond.spreads`, `bond.indexes` and `bond.fixed_rates` are tuples aligned
+  with the coupons. Inapplicable entries are `None`. A fixed cash amount
+  implies an accrual rate for its own period.
+- `bond.spread` (also `bond.coupons.spread`), `bond.index` and
+  `bond.fixed_rate` return the uniform value, including `None` when the
+  field never applies. Mixed values raise `ValueError`. A stepped spread
+  can still have a single index.
+- `note.with_spread(rate)` replaces every floating spread on a new
+  `InternationalBond`. `note.bump_spread_bps(10)` adds 10 bp to each
+  spread while retaining the steps. Both preserve fixed coupons and
+  discard any old projection. These methods change contractual cash flows.
+  The discount margin is a separate valuation input.
+
+## FX-hedged yield
+
+`bond.get_swapped_yield(market, target_currency, irr, *, yield_convention=None,
+settlement_date=None)` returns a `Rate`. Both bond classes use the same
+calculation. The purchase amount is the unrounded dirty PV at the supplied
+yield, converted at cash FX on `market.t` or the settlement forward for
+later settlement. Each remaining payment is converted at its own delivery
+forward. The new yield equates the PV of these payments to the purchase
+amount. UF conversions use CLP as the settlement currency.
+
+By default settlement is `market.t` and the new rate keeps the input yield
+convention. For a floating bond the result is conditional on projected
+amounts at the market date. Contractual payments on settlement are excluded.
+A `CLBond` quoted on an ICMA basis uses nominal dates rolled back from
+maturity with the compounding frequency (semiannual for `US_BOND_YIELD`).
+
+After running `notebooks/main.py`, the following example prices a five-year
+USD bullet with a 5% annual coupon paid semiannually.
+
+```python
+from dateutil.relativedelta import relativedelta
+
+from fintoolsom.fixedIncome import Coupon, Coupons, InternationalBond
+from fintoolsom.market import Currency
+from fintoolsom.rates import Rate, USD_CORPORATE, US_BOND_YIELD, CL_BOND_YIELD
+
+dates = [t + relativedelta(months=6 * i) for i in range(11)]
+table = Coupons([
+    Coupon(100 if end == dates[-1] else 0, 2.5, 100, start, end, USD_CORPORATE)
+    for start, end in zip(dates, dates[1:])
+])
+bond = InternationalBond(table, "usd", 1_000_000)
+irr = Rate(US_BOND_YIELD, 0.05)
+clp = bond.get_swapped_yield(market, Currency.CLP, irr)
+annual = bond.get_swapped_yield(
+    market, Currency.CLP, irr, yield_convention=CL_BOND_YIELD
+)
+```
+
+The 2026-06-29 data give 5.93944% on the original semiannual basis
+and 6.02390% on annual Act/365. For a rough comparison the five-year
+basis swap receives ICP and pays SOFR plus 9.5 bp. The CLP par swap rate
+less SOFR and that basis gives a pickup of about 89.38 bp. The actual
+cash-flow calculation gives 93.94 bp on the original basis.
+
 ## InternationalBond
 
 ### Fixed cash amounts
