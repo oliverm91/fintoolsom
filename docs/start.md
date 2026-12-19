@@ -11,6 +11,8 @@ kernelspec:
 Buy a 90-day deposit that pays USD 10,000 at maturity. Given a 4% simple
 annual rate on Act/360, how much would you pay today?
 
+<a class="ft-download" download href="_static/notebooks/start.ipynb">Download notebook ↓</a>
+
 ## Install
 
 Use Python 3.11 or later. In a project managed by uv, install the released

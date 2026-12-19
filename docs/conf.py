@@ -1,5 +1,7 @@
 """Build the English manual from the checked-out package and executed recipes."""
 
+import json
+from pathlib import Path
 from importlib.metadata import version as package_version
 
 project = "fintoolsom"
@@ -13,7 +15,7 @@ extensions = [
     "sphinx.ext.githubpages",
     "sphinx_copybutton",
 ]
-exclude_patterns = ["_build", "**.ipynb_checkpoints", "curve-redesign-plan.md"]
+exclude_patterns = ["_build", "README.md", "**.ipynb_checkpoints", "curve-redesign-plan.md"]
 myst_enable_extensions = ["dollarmath", "colon_fence", "deflist"]
 myst_heading_anchors = 3
 nb_execution_mode = "force"
@@ -53,3 +55,30 @@ html_theme_options = {
         "color-background-secondary": "#183637",
     },
 }
+
+
+def export_examples(app, exception):
+    """Publish only notebooks from this manual, with their checked outputs."""
+    if exception or app.builder.name != "html" or app.config.nb_execution_mode == "off":
+        return
+    output = Path(app.outdir) / "_static" / "notebooks"
+    output.mkdir(parents=True, exist_ok=True)
+    for name in app.env.found_docs:
+        if name != "start" and not name.startswith("recipes/"):
+            continue
+        source = Path(app.outdir).parent / "jupyter_execute" / f"{name}.ipynb"
+        book = json.loads(source.read_text(encoding="utf-8"))
+        for cell in book["cells"]:
+            if cell["cell_type"] == "code":
+                if cell["execution_count"] is None:
+                    raise ValueError(f"Unexecuted cell in {name}")
+                cell["metadata"].pop("execution", None)
+            else:
+                cell["source"] = [
+                    line for line in cell["source"] if "ft-download" not in line
+                ]
+        (output / source.name).write_text(json.dumps(book, indent=1), encoding="utf-8")
+
+
+def setup(app):
+    app.connect("build-finished", export_examples)
