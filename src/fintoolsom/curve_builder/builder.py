@@ -558,18 +558,18 @@ def build_curves(
         par locally with spot-scaled tolerances. Reporting a redundant quote
         in another currency requires the funding curves for cash conversion.
     reprice_tol : float, optional
-        Largest |MTM|, in `report_currency`, a quote that pinned a pillar may have
+        Largest ``|MTM|``, in ``report_currency``, a quote that pinned a pillar may have
         once every curve is built (``1e-2`` by default); above it,
         :class:`RepricingError`. Absolute, so it depends on the quotes' notionals and
         on the currency.
     sweep_tol : float, optional
-        Largest |MTM|, in `report_currency`, a date-by-date sweep of a group with
+        Largest ``|MTM|``, in ``report_currency``, a date-by-date sweep of a group with
         piecewise-constant or piecewise-linear curves may leave on its quotes
         (``1e-4`` by default); above it the group is solved again jointly, warm-started
         from the sweep. It does not loosen the solves themselves. Keep it below
         `reprice_tol`: a sweep accepted above it fails the repricing check.
     group_tol : float, optional
-        Largest sum of |MTM|, in `report_currency`, of the quotes that pinned a pillar
+        Largest sum of ``|MTM|``, in ``report_currency``, of the quotes that pinned a pillar
         in one solve group, once every curve is built (``1`` by default); above it,
         :class:`RepricingError`. Quotes that owned no pillar are not counted: they
         are only reported, in :class:`RedundantQuoteWarning`.

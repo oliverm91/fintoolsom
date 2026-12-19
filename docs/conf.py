@@ -15,7 +15,12 @@ extensions = [
     "sphinx.ext.githubpages",
     "sphinx_copybutton",
 ]
-exclude_patterns = ["_build", "README.md", "**.ipynb_checkpoints", "curve-redesign-plan.md"]
+exclude_patterns = [
+    "_build",
+    "README.md",
+    "**.ipynb_checkpoints",
+    "curve-redesign-plan.md",
+]
 myst_enable_extensions = ["dollarmath", "colon_fence", "deflist"]
 myst_heading_anchors = 3
 nb_execution_mode = "force"

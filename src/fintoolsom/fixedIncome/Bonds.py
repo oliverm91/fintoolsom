@@ -168,16 +168,16 @@ class Bond(ABC):
         This is, basis points of a parallel bump of the curve's continuously compounded
         Act/365 zero rates (:meth:`Curve.parallel_bump_bps`) so that IRR_value ==
         curve value.
-        ----------
+
+        Args:
             date (date): date at which the z-spread is calculated.
             irr (Rate): internal rate of return to match.
             zc_curve (Curve): curve to discount bond flows.
             initial_guess (Optional, float): default is None.
             maxiter (Optional, int): Max iterations for solver. Default is 50.
-        ----
+
         Returns:
-        ----
-            z_spread (int): the z-spread in basis points.
+            float: The z-spread in basis points.
         """
         irr_value = self.get_present_value(date, irr)
         remaining_end_dates = self.coupons.get_remaining_end_dates(date)
@@ -263,16 +263,14 @@ class Bond(ABC):
     ) -> Rate:
         """
         Calculates the internal rate of return of a bond for a given present value.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date for which the IRR is calculated.
             present_value (float): The present value of the bond.
             irr_rate_convention (RateConvention): The convention for the IRR.
-        ----
+
         Returns:
-        ----
-            irr (Rate): The internal rate of return of the bond.
+            Rate: The internal rate of return of the bond.
         """
         convention = irr_rate_convention or self.irr_default_convention
         times = self.get_yield_time_fractions(date, convention)
@@ -408,16 +406,14 @@ class Bond(ABC):
     ) -> Rate:
         """
         Calculates the internal rate of return of a bond for a given curve.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date for which the IRR is calculated.
             zero_coupon_curve (Curve): A curve (e.g. a PillarCurve) that will be used to calculate the Present Value of the bond.
             irr_rate_convention (RateConvention): The convention for the IRR.
-        ----
+
         Returns:
-        ----
-            irr (Rate): The internal rate of return of the bond.
+            Rate: The internal rate of return of the bond.
         """
         pv = self.get_present_value_zc(date, zero_coupon_curve)
         irr = self.get_irr_from_present_value(
@@ -435,17 +431,15 @@ class Bond(ABC):
         """
         Calculates the bond's Macaulay duration at an IRR: Σ t · PV(flow) / PV, with
         each flow discounted at `irr`.
-        ----------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date for which the duration is calculated.
             irr (Rate): The interest rate.
             day_count_convention (DayCountConvention): Optional. The day count convention of t. Default is Actual.
             time_fraction_base (int): The time fraction base of t. Default is 365.
-        ----
+
         Returns:
-        ----
-            duration (float): The bond duration, in years.
+            float: The bond duration, in years.
         """
         return self._macaulay_duration(
             date,
@@ -468,17 +462,15 @@ class Bond(ABC):
 
         The dfs may be measured from the curve's own date: dividing every df by
         df(date) cancels in the ratio, so `date` need not be the curve date.
-        ----------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date for which the duration is calculated.
             curve (Curve): The curve that discounts the flows (e.g. a PillarCurve or a ModelCurve).
             day_count_convention (DayCountConvention): Optional. The day count convention of t. Default is Actual.
             time_fraction_base (int): The time fraction base of t. Default is 365.
-        ----
+
         Returns:
-        ----
-            duration (float): The bond duration, in years.
+            float: The bond duration, in years.
         """
         end_dates = self.coupons.get_remaining_end_dates(date)
         pvs = self.coupons.get_remaining_flows(date) * curve.get_dfs(end_dates)
@@ -509,15 +501,13 @@ class Bond(ABC):
         The exact derivative in the IRR's own convention, with τ its year fractions:
         compounded ``-PV · D / (1 + y/m)`` (modified duration), exponential ``-PV · D``
         (Macaulay), linear ``-Σ τ · CF · DF²``.
-        ----------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date for which the dv01 is calculated.
             irr (Rate): The interest rate.
-        ----
+
         Returns:
-        ----
-            dv01 (float): The dv01 of the bond (negative for a long position).
+            float: The dv01 of the bond (negative for a long position).
         """
         convention = irr.rate_convention
         tf = self.get_yield_time_fractions(date, convention)

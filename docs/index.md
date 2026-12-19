@@ -27,5 +27,6 @@ guide/models
 
 methodology
 glossary
+api/index
 changelog
 ```

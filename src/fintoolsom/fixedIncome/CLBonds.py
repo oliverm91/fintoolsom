@@ -39,10 +39,9 @@ class CLBond(Bond):
     def calculate_tera(self) -> Rate:
         """
         Calculates the TERA of the Chilean bond.
-        --------
+
         Returns:
-        ----
-            tera (Rate): The TERA of the Chilean bond.
+            Rate: The TERA of the Chilean bond.
         """
         tera = self.get_irr_from_present_value(
             self.start_date, 100.0, self.irr_default_convention
@@ -54,15 +53,13 @@ class CLBond(Bond):
     def get_par_value(self, date: date, decimals: int = 8) -> float:
         """
         Calculates the par value of the Chilean bond as of Notional + accrued interest of current coupon at TERA rate.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date to calculate the par value.
             decimals (int): Optional. The number of decimals to round the par value. Default is 8.
-        ----
+
         Returns:
-        ----
-            par_value (float): The par value.
+            float: The par value.
         """
         current_coupon = self.coupons.get_current_coupon(date)
         par_value = current_coupon.residual + current_coupon.get_accrued_interest(
@@ -85,15 +82,13 @@ class CLBond(Bond):
     def get_amount_value(self, date: date, irr: Rate, fx: float = 1.0) -> float:
         """
         Calculates the amount to pay of the Chilean bond based on the given IRR.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date to calculate the amount to pay.
             irr (Rate): The IRR to calculate the amount to pay.
             fx (float): Optional. The foreign exchange rate to calculate the amount to pay. Default is 1.0.
-        ----
+
         Returns:
-        ----
             float: The amount to pay.
         """
         price, par_value = self.get_price(date, irr, price_decimals=4)
@@ -112,16 +107,14 @@ class CLBond(Bond):
     ) -> float:
         """
         Calculates the amount to pay of the Chilean bond based on the given rate value.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date to calculate the amount to pay.
             rate_value (float): The rate value to calculate the amount to pay.
             rate_convention (RateConvention): The rate convention to calculate the amount to pay.
             fx (float): Optional. The foreign exchange rate to calculate the amount to pay. Default is 1.0.
-        ----
+
         Returns:
-        ----
             float: The amount to pay.
         """
         rate = Rate(rate_convention, rate_value)
@@ -143,16 +136,14 @@ class CLBond(Bond):
         Newton solve can oscillate between two rates that map to the same rounded amount without
         ever hitting the exact target, so after Newton gets close, a fine-grained linear search
         (steps of 1e-6) finds the closest rate that reproduces the exact rounded amount.
-        --------
-        Parameters:
-        ----
+
+        Args:
             date (date): The date to calculate the IRR.
             amount (float): The amount to calculate the IRR.
             fx (float): Optional. The foreign exchange rate to calculate the IRR. Default is 1.0.
-        ----
+
         Returns:
-        ----
-            irr (Rate): The IRR of the bond.
+            Rate: The IRR of the bond.
         """
         if irr_rate_convention is None:
             irr_rate_convention = self.irr_default_convention

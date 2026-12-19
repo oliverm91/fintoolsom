@@ -926,8 +926,8 @@ class _NelsonSiegelModel:
         when it converges. A curve still not converged after
         ``_MAX_BATCH_ITERATIONS`` is refitted alone by :meth:`calibrate_from_curve`.
 
-        With ``global_humps=True`` all curves share one set of humps (NS: lambda_,
-        NSS: lambda_ and mu_), each curve keeping its own betas: the humps minimise
+        With ``global_humps=True`` all curves share one set of humps (NS: ``lambda_``,
+        NSS: ``lambda_`` and ``mu_``), each curve keeping its own betas: the humps minimise
         the sum of every curve's squared rate errors, as Diebold and Li's fixed
         lambda. The betas then share one set of loadings over the curves, so their
         series read as level, slope and curvature on a fixed basis; each curve fits
@@ -1491,7 +1491,7 @@ class _NelsonSiegelModel:
 class NelsonSiegel(_NelsonSiegelModel):
     """Nelson-Siegel zero-rate model, continuously compounded Act/365.
 
-    r(t) = b0 + b1·s(x) + b2·h(x), x = HUMP_PEAK · t / lambda_, with
+    r(t) = b0 + b1·s(x) + b2·h(x), x = HUMP_PEAK · t / ``lambda_``, with
     s(x) = (1 - e^-x)/x and h(x) = s(x) - e^-x (see :func:`ns_factors`).
 
     Attributes
@@ -1515,8 +1515,8 @@ class NelsonSiegel(_NelsonSiegelModel):
 class NelsonSiegelSvensson(_NelsonSiegelModel):
     """Nelson-Siegel-Svensson zero-rate model, continuously compounded Act/365.
 
-    r(t) = b0 + b1·s(x) + b2·h(x) + b3·h(y), x = HUMP_PEAK · t / lambda_,
-    y = HUMP_PEAK · t / mu_ (see :func:`nss_factors`).
+    r(t) = b0 + b1·s(x) + b2·h(x) + b3·h(y), x = HUMP_PEAK · t / ``lambda_``,
+    y = HUMP_PEAK · t / ``mu_`` (see :func:`nss_factors`).
 
     Attributes
     ----------
