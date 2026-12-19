@@ -2,6 +2,7 @@ from ..cashflows import FixedCoupon, OvernightCoupon, TermRateCoupon
 from .Bonds import Bond
 from .Coupons import Coupon, Coupons
 from .CLBonds import CLBond
-from .InternationalBonds import BondValuation, BondYieldConvention, InternationalBond
+from .InternationalBonds import BondValuation, InternationalBond
+from .yield_convention import BondYieldConvention
 from .Deposits import Deposit
 from .utils import get_irr

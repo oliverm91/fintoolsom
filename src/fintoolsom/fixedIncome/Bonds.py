@@ -7,13 +7,21 @@ import numpy as np
 from scipy.optimize import brentq, newton
 
 from .. import dates, rates
+from ..dates.date_counts import date_ordinals
+from ..market import Currency, CurrencyName, CurrencyPair, InterestIndex, Market
 from ..rates import (
     PillarCurve,
     Rate,
     RateConvention,
 )
-from ..market import InterestIndex
 from .Coupons import Coupon, Coupons, uniform
+from .yield_convention import BondYieldConvention
+
+
+def _delivery_pairs(source: Currency, target: Currency) -> tuple[CurrencyPair, ...]:
+    """Route units of account through their settlement currency, e.g. UF via CLP."""
+    path = (source, source.settlement_currency, target.settlement_currency, target)
+    return tuple(CurrencyPair(a, b) for a, b in zip(path, path[1:]) if a != b)
 
 
 class Bond(ABC):
@@ -105,8 +113,16 @@ class Bond(ABC):
         self, date: date, convention: RateConvention
     ) -> np.ndarray:
         """Discount times for the remaining cash flows in the quote convention."""
+        context = self.yield_context
+        if context is None and isinstance(
+            convention.time_fraction, (dates.ActualActualICMA, dates.Actual365L)
+        ):
+            # A CLBond can be quoted on an international yield basis too.
+            context = BondYieldConvention.from_rate_convention(convention).get_context(
+                self.start_date, self.get_maturity_date()
+            )
         return convention.get_time_fraction(
-            date, self.coupons.get_remaining_end_dates(date), context=self.yield_context
+            date, self.coupons.get_remaining_end_dates(date), context=context
         )
 
     def get_flow_discount_factors(self, date: date, irr: Rate) -> np.ndarray:
@@ -261,6 +277,17 @@ class Bond(ABC):
         convention = irr_rate_convention or self.irr_default_convention
         times = self.get_yield_time_fractions(date, convention)
         flows = self.coupons.get_remaining_flows(date)
+        return self._solve_yield(flows, times, present_value, convention, initial_guess)
+
+    def _solve_yield(
+        self,
+        flows: np.ndarray,
+        times: np.ndarray,
+        present_value: float,
+        convention: RateConvention,
+        initial_guess: float | None,
+    ) -> Rate:
+        """Invert the PV of a resolved vector, in any single currency."""
         if not len(flows) or not np.any(times > 0):
             raise ValueError("No future discounted flows for this settlement date.")
         if not np.isfinite(present_value) or present_value <= 0:
@@ -312,6 +339,65 @@ class Bond(ABC):
                     break
                 trial *= 2
         raise ValueError("Could not bracket a yield for the supplied value.")
+
+    def project(self, date: date, market: Market) -> Self:
+        """Fixed payments already have known amounts. Floating schedules override this."""
+        return self
+
+    def get_swapped_yield(
+        self,
+        market: Market,
+        target_currency: Currency,
+        irr: Rate,
+        *,
+        yield_convention: RateConvention | None = None,
+        settlement_date: date | None = None,
+    ) -> Rate:
+        """Yield on the purchase and remaining payments converted at their delivery FX.
+
+        The purchase settles at cash FX today or at the settlement forward.
+        Future floating amounts are projected once at market.t. The resulting
+        yield is conditional on this projection. No price or cash rounding.
+        """
+        if not isinstance(target_currency, Currency):
+            raise TypeError("target_currency must be a Currency.")
+        if not isinstance(irr, Rate) or not np.isfinite(irr.rate):
+            raise ValueError("irr must be a Rate with a finite value.")
+        if yield_convention is not None and not isinstance(
+            yield_convention, RateConvention
+        ):
+            raise TypeError("yield_convention must be a RateConvention.")
+        settlement = market.t if settlement_date is None else settlement_date
+        if settlement < market.t:
+            raise ValueError("Settlement precedes the market date.")
+        if not self.start_date <= settlement < self.get_maturity_date():
+            raise ValueError(
+                "Settlement must be on or after issue and before maturity."
+            )
+
+        bond = self.project(settlement, market)
+        convention = yield_convention or irr.rate_convention
+        source = (
+            Currency.CLF
+            if self.currency == "uf"
+            else Currency(CurrencyName(self.currency.upper()))
+        )
+        pv = bond.get_present_value(settlement, irr)
+        flows = bond.coupons.get_remaining_flows(settlement)
+        if source != target_currency:
+            payments = bond.coupons.get_remaining_end_dates(settlement)
+            for pair in _delivery_pairs(source, target_currency):
+                purchase_fx = (
+                    market.get_cash_fx_rate(pair)
+                    if settlement == market.t
+                    else market.get_future_fx_rate(settlement, pair)
+                )
+                pv *= purchase_fx.value
+                flows *= market._future_fx_rates_at_ordinals(
+                    pair, date_ordinals(payments)
+                )
+        times = bond.get_yield_time_fractions(settlement, convention)
+        return bond._solve_yield(flows, times, pv, convention, irr.rate)
 
     def get_irr_with_zcc(
         self,
