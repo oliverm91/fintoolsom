@@ -1,5 +1,6 @@
 """Clean and dirty prices per 100 outstanding, with settlement-date yields."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
@@ -7,6 +8,8 @@ from typing import Self
 
 from ..dates import AccrualContext, Tenor
 from ..rates import US_BOND_YIELD, Compounded, Curve, Rate, RateConvention
+from ..market import Currency, CurrencyName, Market
+from .FloatingSchedule import FloatingSchedule, ScheduledCoupon, ScheduledLeg
 from .Bonds import Bond
 from .Coupons import Coupon, Coupons
 
@@ -66,11 +69,11 @@ def _positive(value: float, name: str) -> float:
 
 
 class InternationalBond(Bond):
-    """Fixed cash flows with proportional coupon accrual and unrounded prices."""
+    """Fixed, floating or mixed payments quoted per 100 of outstanding principal."""
 
     def __init__(
         self,
-        coupons: Coupons,
+        coupons: Coupons | ScheduledLeg | Sequence[ScheduledCoupon] | FloatingSchedule,
         currency: str,
         notional: float,
         yield_convention: BondYieldConvention | RateConvention = US_BOND_YIELD,
@@ -90,12 +93,38 @@ class InternationalBond(Bond):
             self.start_date, self.get_maturity_date()
         )
 
+    def _set_coupons(self, coupons) -> None:
+        if isinstance(coupons, Coupons):
+            super()._set_coupons(coupons)
+            return
+        if not isinstance(coupons, FloatingSchedule):
+            coupons = FloatingSchedule(coupons, self.currency)
+        if coupons.currency.value.lower() != self.currency:
+            raise ValueError("Schedule and bond currencies must agree.")
+        self.coupons = coupons
+        self.accrue_rate = None
+        self.flows_amount = coupons.flows
+
+    def project(self, date: date, market: Market) -> Self:
+        """Resolve flows once for this settlement. The contract remains unchanged."""
+        self._current(date)
+        if date < market.t:
+            raise ValueError("Settlement precedes the market date.")
+        if isinstance(self.coupons, Coupons):
+            return self
+        return type(self)(
+            self.coupons.project(date, market),
+            self.currency,
+            self.notional,
+            self.yield_convention,
+        )
+
     def copy(self) -> Self:
         return type(self)(
             self.coupons, self.currency, self.notional, self.yield_convention
         )
 
-    def _current(self, date: date) -> Coupon:
+    def _current(self, date: date) -> Coupon | ScheduledCoupon:
         coupon = self.coupons.get_current_coupon(date)
         if coupon is None:
             raise ValueError(
@@ -111,8 +140,10 @@ class InternationalBond(Bond):
         self._current(date)
         return super().get_yield_time_fractions(date, convention)
 
-    def get_accrued_interest(self, date: date) -> float:
+    def get_accrued_interest(self, date: date, market: Market | None = None) -> float:
         """Contractual interest accrued per 100 of the outstanding balance."""
+        if isinstance(self.coupons, FloatingSchedule):
+            return self.coupons.get_accrued_interest(date, market)
         coupon = self._current(date)
         if date == coupon.start_date or not coupon.interest:
             return 0.0
@@ -235,6 +266,7 @@ class InternationalBond(Bond):
         self,
         date: date,
         *,
+        market: Market | None = None,
         clean_price: float | None = None,
         dirty_price: float | None = None,
         irr: Rate | None = None,
@@ -252,6 +284,16 @@ class InternationalBond(Bond):
         ):
             raise ValueError(
                 "Provide exactly one of clean_price, dirty_price, irr, present_value or amount."
+            )
+        if market is not None:
+            return self.project(date, market).valuate(
+                date,
+                clean_price=clean_price,
+                dirty_price=dirty_price,
+                irr=irr,
+                present_value=present_value,
+                amount=amount,
+                fx=fx,
             )
         accrued = self.get_accrued_interest(date)
         if irr is not None:
@@ -274,3 +316,23 @@ class InternationalBond(Bond):
         return BondValuation(
             dirty_price - accrued, dirty_price, accrued, present_value, amount, irr
         )
+
+    def valuate_from_market(
+        self,
+        date: date,
+        market: Market,
+        *,
+        discount_curve: Curve | None = None,
+        fx: float = 1.0,
+    ) -> BondValuation:
+        """Project with index curves and discount separately to settlement."""
+        resolved = self.project(date, market)
+        curve = (
+            discount_curve
+            if discount_curve is not None
+            else market.get_discount_curve(
+                Currency(CurrencyName(self.currency.upper()))
+            )
+        )
+        pv = resolved.get_present_value_zc(date, curve)
+        return resolved.valuate(date, present_value=pv, fx=fx)

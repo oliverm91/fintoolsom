@@ -1,0 +1,162 @@
+from datetime import date, timedelta
+from math import exp
+
+import pytest
+
+from fintoolsom.cashflows import OvernightLeg
+from fintoolsom.dates import ModifiedFollowingConvention
+from fintoolsom.fixedIncome import (
+    FixedCoupon,
+    InternationalBond,
+    OvernightCoupon,
+    TermRateCoupon,
+)
+from fintoolsom.market import (
+    Currency,
+    Market,
+    OvernightRateIndex,
+    OvernightRateHistory,
+    Term,
+    TermRateHistory,
+    TermRateIndex,
+    TermUnit,
+)
+from fintoolsom.rates import Rate, SOFR_CONVENTION, US_BOND_YIELD
+from tests.factories.curve_factory import flat_curve
+
+A, T, B, C = date(2025, 1, 3), date(2025, 1, 6), date(2025, 4, 3), date(2025, 7, 3)
+SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
+TERM = TermRateIndex(
+    "TERM",
+    Term(3, TermUnit.M, ModifiedFollowingConvention()),
+    spot_lag=0,
+    currency=Currency.USD,
+)
+FUND = OvernightRateIndex("FUND", currency=Currency.USD)
+SPREAD = Rate(SOFR_CONVENTION, 0.015)
+FIXING = Rate(SOFR_CONVENTION, 0.03)
+
+
+def market(t=T, projection=0.05, discount=0.04):
+    m = Market(
+        t,
+        risk_free_index=FUND,
+        curves={
+            FUND: flat_curve(t, discount),
+            SOFR: flat_curve(t, projection),
+            TERM: flat_curve(t, projection),
+        },
+    )
+    m.add_index(OvernightRateHistory(SOFR, {A: FIXING}))
+    m.add_index(TermRateHistory(TERM, {A: FIXING}))
+    return m
+
+
+def bond(index=SOFR, spread=SPREAD):
+    cls = OvernightCoupon if index is SOFR else TermRateCoupon
+    return InternationalBond(
+        [
+            cls(1000, 0, A, B, B, spread, index=index),
+            cls(1000, 1000, B, C, C, spread, index=index),
+        ],
+        "usd",
+        1_000_000,
+    )
+
+
+@pytest.mark.parametrize("index", [SOFR, TERM])
+def test_project_and_reprice(index):
+    note, m = bond(index), market()
+    fixed = (
+        0.03 * 90 / 360
+        if index is TERM
+        else (1 + 0.03 * 3 / 360) * exp(0.05 * 87 / 365) - 1
+    )
+    first = 100 * (fixed + 0.015 * 90 / 360)
+    second = 100 * (exp(0.05 * 91 / 365) + 0.015 * 91 / 360)
+    expected = first * exp(-0.04 * 87 / 365) + second * exp(-0.04 * 178 / 365)
+    v = note.valuate_from_market(T, m)
+    assert v.accrued_interest == pytest.approx(100 * 0.045 * 3 / 360)
+    assert v.present_value == pytest.approx(expected, abs=1e-10)
+    assert v.clean_price == pytest.approx(expected - v.accrued_interest)
+    assert v.amount == pytest.approx(expected * 10000)
+    assert v.irr.rate_convention == US_BOND_YIELD
+    snapshot = note.project(T, m)
+    assert snapshot.flows_amount == pytest.approx([first, second])
+    assert snapshot.get_present_value(T, v.irr) == pytest.approx(expected)
+    assert note.flows_amount is None
+    assert (
+        note.valuate_from_market(T, market(projection=0.06)).dirty_price > v.dirty_price
+    )
+    assert note.valuate_from_market(T, m).dirty_price == v.dirty_price
+    for key in ("clean_price", "dirty_price", "amount", "present_value", "irr"):
+        quote = note.valuate(T, market=m, **{key: getattr(v, key)})
+        assert quote.amount == pytest.approx(v.amount)
+        assert quote.irr.rate == pytest.approx(v.irr.rate)
+    with pytest.raises(ValueError, match="market"):
+        note.valuate(T, clean_price=100)
+    with pytest.raises(ValueError, match="settlement"):
+        snapshot.valuate(B, clean_price=100)
+
+
+def test_accrual_is_independent_of_future_forwards():
+    note = bond()
+    for p in (0.01, 0.35):
+        m = market(projection=p)
+        assert note.get_accrued_interest(T, market=m) == pytest.approx(
+            100 * 0.045 * 3 / 360
+        )
+        settlement = T + timedelta(days=2)
+        assert note.valuate_from_market(
+            settlement, m
+        ).accrued_interest == pytest.approx(
+            100 * ((1 + 0.03 * 3 / 360) * exp(p * 2 / 365) - 1 + 0.015 * 5 / 360)
+        )
+    with pytest.raises(ValueError, match="precedes"):
+        note.valuate_from_market(A, market())
+
+
+def test_mixed_amortizing():
+    coupons = [
+        FixedCoupon(1000, 400, A, B, B, FIXING),
+        OvernightCoupon(600, 600, B, C, C, SPREAD, index=SOFR),
+    ]
+    note = InternationalBond(coupons, "USD", 5000)
+    v = note.valuate_from_market(T, market())
+    assert v.accrued_interest == pytest.approx(100 * 0.03 * 3 / 360)
+    assert coupons[0].residual == 1000
+    on_reset = note.valuate(B, market=market(B), clean_price=100)
+    assert on_reset.amount == pytest.approx(3000)
+    assert on_reset.present_value == pytest.approx(60)
+    assert on_reset.accrued_interest == 0
+    assert note.copy().project(B, market(B)).flows_amount == pytest.approx(
+        [60 * (exp(0.05 * 91 / 365) + 0.015 * 91 / 360)]
+    )
+
+
+def test_leg_input_and_lagged_payment():
+    pay = B + timedelta(days=1)
+    leg = OvernightLeg([OvernightCoupon(100, 100, A, B, pay, SPREAD)], SOFR, SPREAD)
+    note = InternationalBond(leg, "usd", 100)
+    v = note.valuate_from_market(B, market())
+    earned = 100 * ((1 + 0.03 * 3 / 360) * exp(0.05 * 87 / 365) - 1 + 0.015 * 90 / 360)
+    assert v.accrued_interest == pytest.approx(earned)
+    assert v.amount == pytest.approx((100 + earned) * exp(-0.04 / 365))
+    assert leg.coupons[0].index is None
+
+
+def test_missing_fixings_and_bad_contracts():
+    m = market()
+    m.indexes_history.clear()
+    with pytest.raises(KeyError):
+        bond(TERM).valuate_from_market(T, m)
+    with pytest.raises(TypeError):
+        InternationalBond([OvernightCoupon(100, 100, A, B, B, SPREAD)], "usd", 100)
+    with pytest.raises(ValueError, match="currencies"):
+        InternationalBond(
+            [OvernightCoupon(100, 100, A, B, B, SPREAD, index=SOFR)], "eur", 100
+        )
+    with pytest.raises(ValueError, match="repay"):
+        InternationalBond(
+            [OvernightCoupon(100, 0, A, B, B, SPREAD, index=SOFR)], "usd", 100
+        )

@@ -29,8 +29,6 @@ class Bond(ABC):
         notional: float,
         irr_default_convention: RateConvention,
     ):
-        if not isinstance(coupons, Coupons):
-            raise TypeError(f"coupons must be of type Coupons. Got {type(coupons)}")
         if not isinstance(currency, str):
             raise TypeError(f"currency must be of type str. Got {type(currency)}")
         if (
@@ -42,17 +40,22 @@ class Bond(ABC):
 
         # Everything is calculated on base 100, then scaled to `notional`. The bond
         # rescales its own copy: the caller's coupons keep their base.
-        self.coupons = coupons.copy()
         self.currency = currency.lower()
         self.notional = float(notional)
-        self.coupons.adjust_to_notional(100)
+        self._set_coupons(coupons)
         self.start_date = self.coupons.first_start_date
         self.end_dates = self.coupons.end_dates
-        self.accrue_rate = self.coupons.get_accrue_rate()
-        self.flows_amount = self.coupons.get_flows()
 
         self.irr_default_convention = irr_default_convention
         self.yield_context: dates.AccrualContext | None = None
+
+    def _set_coupons(self, coupons: Coupons) -> None:
+        if not isinstance(coupons, Coupons):
+            raise TypeError(f"coupons must be of type Coupons. Got {type(coupons)}")
+        self.coupons = coupons.copy()
+        self.coupons.adjust_to_notional(100)
+        self.accrue_rate = self.coupons.get_accrue_rate()
+        self.flows_amount = self.coupons.get_flows()
 
     @abstractmethod
     def copy(self) -> Self:
@@ -231,7 +234,9 @@ class Bond(ABC):
             raise ValueError("No future discounted flows for this settlement date.")
         if not np.isfinite(present_value) or present_value <= 0:
             raise ValueError("Present value must be positive and finite.")
-        guess = self.accrue_rate.rate if initial_guess is None else initial_guess
+        guess = initial_guess
+        if guess is None:
+            guess = self.accrue_rate.rate if self.accrue_rate is not None else 0.0
         rule = convention.compounding
 
         def objective(y):
