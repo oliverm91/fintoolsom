@@ -214,3 +214,49 @@ def test_margin_basis_and_validation():
             note.valuate(A, market=m, **kw)
     with pytest.raises(ValueError, match="discount curve"):
         note.project(A, m).valuate(A, discount_margin_bps=150)
+
+
+@pytest.mark.parametrize("index", [SOFR, TERM])
+def test_risk_against_repricing(index):
+    note, m = bond(index), market()
+    original = m.curves.copy()
+
+    def value(p=0.05, d=0.04, s=100):
+        return note.valuate(T, market=market(T, p, d), discount_margin_bps=s).amount
+
+    projection = (value(p=0.0501) - value(p=0.0499)) / 2
+    discount = (value(d=0.0401) - value(d=0.0399)) / 2
+    spread = (value(s=101) - value(s=99)) / 2
+    total = (value(0.0501, 0.0401) - value(0.0499, 0.0399)) / 2
+    assert note.get_projection_dv01(T, m, discount_margin_bps=100) == pytest.approx(
+        projection, abs=1e-8
+    )
+    assert note.get_discount_dv01(T, m, discount_margin_bps=100) == pytest.approx(
+        discount, abs=1e-8
+    )
+    assert note.get_spread_dv01(T, m, discount_margin_bps=100) == pytest.approx(
+        spread, abs=1e-8
+    )
+    assert note.get_dv01(T, market=m, discount_margin_bps=100) == pytest.approx(
+        total, abs=1e-8
+    )
+    assert m.curves == original
+    irr = note.valuate_from_market(T, m).irr
+    snapshot = note.project(T, m)
+    up, down = (snapshot.get_amount_value(T, irr.bump_bps(b)) for b in (1, -1))
+    assert note.get_yield_dv01(T, irr, market=m) == pytest.approx(
+        (up - down) / 2, rel=1e-7
+    )
+
+
+def test_joint_curve_risk_offsets_at_reset():
+    note = bond()
+    m = Market(A, risk_free_index=SOFR, curves={SOFR: flat_curve(A, 0.05)})
+    assert note.get_dv01(A, market=m, discount_margin_bps=150) == pytest.approx(
+        0, abs=1e-8
+    )
+    assert note.get_discount_dv01(A, m) < 0
+    assert note.get_projection_dv01(A, m) > 0
+    assert note.get_spread_dv01(A, m) < 0
+    assert note.get_yield_dv01(A, Rate(US_BOND_YIELD, 0.04), market=m) < 0
+    assert bond(TERM).get_projection_dv01(B, market(B - timedelta(days=1))) > 0

@@ -1,11 +1,13 @@
 """Clean and dirty prices per 100 outstanding, with settlement-date yields."""
 
 from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass
 from datetime import date
 from math import isfinite
 from typing import Self
 
+from ..cashflows import OvernightCoupon, TermRateCoupon
 from ..dates import AccrualContext, Actual360, Tenor, TimeFraction
 from .discount_margin import MarginDiscount
 from ..rates import US_BOND_YIELD, Compounded, Curve, Rate, RateConvention
@@ -382,4 +384,127 @@ class InternationalBond(Bond):
             discount_curve=discount_curve,
             discount_margin_bps=0.0,
             fx=fx,
+        )
+
+    def get_yield_dv01(
+        self, date: date, irr: Rate, *, market: Market | None = None
+    ) -> float:
+        """Signed yield DV01 on the original notional with projected flows fixed."""
+        resolved = self.project(date, market) if market is not None else self
+        return Bond.get_dv01(resolved, date, irr)
+
+    def _curve_dv01(
+        self,
+        date: date,
+        market: Market,
+        discount_curve: Curve | None,
+        discount_margin_bps: float,
+        *,
+        projection: bool,
+        discount: bool,
+    ) -> float:
+        # Isolate the two roles even if a single curve supplies them both.
+        curve = self._discount_curve(market, discount_curve)
+        indexes = set()
+        if projection and isinstance(self.coupons, FloatingSchedule):
+            indexes = {
+                c.index
+                for c in self.coupons.coupons
+                if isinstance(c, (OvernightCoupon, TermRateCoupon))
+                and c.payment_date > date
+                and c.index in market.curves
+            }
+
+        def pv(shift):
+            scenario = copy(market)
+            scenario.curves = market.curves.copy()
+            for index in indexes:
+                scenario.curves[index] = market.get_index_curve(
+                    index
+                ).parallel_bump_bps(shift)
+            funding = curve.parallel_bump_bps(shift) if discount else curve
+            resolved = self.project(date, scenario)
+            return resolved._margin_discount(date, funding).pv(discount_margin_bps)
+
+        return (pv(1.0) - pv(-1.0)) * self.notional / 200
+
+    def get_projection_dv01(
+        self,
+        date: date,
+        market: Market,
+        *,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float = 0.0,
+    ) -> float:
+        """Bump the projection curves only, preserving observed fixings."""
+        return self._curve_dv01(
+            date,
+            market,
+            discount_curve,
+            discount_margin_bps,
+            projection=True,
+            discount=False,
+        )
+
+    def get_discount_dv01(
+        self,
+        date: date,
+        market: Market,
+        *,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float = 0.0,
+    ) -> float:
+        """Bump the discount curve only."""
+        return self._curve_dv01(
+            date,
+            market,
+            discount_curve,
+            discount_margin_bps,
+            projection=False,
+            discount=True,
+        )
+
+    def get_spread_dv01(
+        self,
+        date: date,
+        market: Market,
+        *,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float = 0.0,
+    ) -> float:
+        """Bump the discount margin while holding both curves fixed."""
+        curve = self._discount_curve(market, discount_curve)
+        discount = self.project(date, market)._margin_discount(date, curve)
+        return (
+            (
+                discount.pv(discount_margin_bps + 1)
+                - discount.pv(discount_margin_bps - 1)
+            )
+            * self.notional
+            / 200
+        )
+
+    def get_dv01(
+        self,
+        date: date,
+        irr: Rate | None = None,
+        *,
+        market: Market | None = None,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float = 0.0,
+    ) -> float:
+        """Yield sensitivity for a rate, or joint projection/discount risk for a market."""
+        if irr is not None:
+            if discount_curve is not None or discount_margin_bps:
+                raise ValueError("Yield DV01 does not take discount inputs.")
+            return self.get_yield_dv01(date, irr, market=market)
+        if market is None:
+            raise ValueError("Provide an irr or market for DV01.")
+        return self._curve_dv01(
+            date,
+            market,
+            discount_curve,
+            discount_margin_bps,
+            projection=True,
+            discount=True,
         )
