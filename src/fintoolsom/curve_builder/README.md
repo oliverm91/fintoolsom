@@ -82,7 +82,7 @@ from fintoolsom.market import (
     OvernightInterestPriceHistory, OvernightInterestPriceIndex, OvernightRateHistory, OvernightRateIndex,
     PaymentFrequency, QuotedSide, Term, TermUnit,
 )
-from fintoolsom.rates import ICP, SOFR, InterpolationMethod, Rate
+from fintoolsom.rates import ICP_CONVENTION, SOFR_CONVENTION, InterpolationMethod, Rate
 
 t = date(2026, 11, 6)
 icp = OvernightInterestPriceIndex("ICP", currency=Currency.CLP)
@@ -92,12 +92,12 @@ cl, us = ModifiedFollowingConvention("CL"), ModifiedFollowingConvention("US")
 
 market = Market(t, risk_free_index=icp)
 market.add_index(OvernightInterestPriceHistory(icp, {date(2026, 11, 5): 100.0, t: 100.0125}))
-market.add_index(OvernightRateHistory(sofr, {t: Rate(SOFR, 0.0365)}))
+market.add_index(OvernightRateHistory(sofr, {t: Rate(SOFR_CONVENTION, 0.0365)}))
 market.add_fx_rate(t, FX_Rate(usdclp, 945.0))
 
 def ois(years, level, currency, adj, index, frequency, collateral):
     specs = (currency, frequency, adj)
-    convention = ICP if index == icp else SOFR
+    convention = ICP_CONVENTION if index == icp else SOFR_CONVENTION
     return IRSQuote(
         QuotedSide.RECEIVE, Term(years, TermUnit.Y, adj), adj, quote_date=t, collateral_index=collateral,
         fixed_leg=FixedLegSpec(*specs, Rate(convention, level)),

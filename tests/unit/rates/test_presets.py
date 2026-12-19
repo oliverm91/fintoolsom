@@ -9,6 +9,8 @@ from fintoolsom.rates import (
     Rate,
     RateConvention,
     LinearInterestConvention,
+    ICP_CONVENTION,
+    SOFR_CONVENTION,
     UF_DEPOSIT,
     US_BOND_YIELD,
     CL_BOND_YIELD,
@@ -20,6 +22,7 @@ A, B, C = date(2023, 8, 31), date(2024, 2, 29), date(2024, 8, 31)
 
 def test_uf_convention():
     legacy = RateConvention(LinearInterestConvention, ActualDayCountConvention, 360)
+    assert SOFR_CONVENTION == ICP_CONVENTION == legacy
     assert UF_DEPOSIT == legacy == RateConvention(Linear(), time_fraction=Actual360())
     assert Rate(UF_DEPOSIT, 0.05).get_discount_factor(A, B) == pytest.approx(
         1 / (1 + 0.05 * 182 / 360)

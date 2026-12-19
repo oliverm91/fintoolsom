@@ -26,7 +26,7 @@ only apply to fixed bases. `Rate.from_discount_factor`, `Rate.from_wealth_factor
 and `rate.convert_to` accept a keyword `context` for schedule-based fractions.
 
 The presets in `rates.conventions` are also exported by `rates`. `CLP_DEPOSIT`
-is linear Act/30. `UF_DEPOSIT`, `USD_DEPOSIT`, `ICP` and `SOFR` are linear
+is linear Act/30. `UF_DEPOSIT`, `USD_DEPOSIT`, `ICP_CONVENTION` and `SOFR_CONVENTION` are linear
 Act/360. `CL_BOND_YIELD` is annual Act/365. `US_BOND_YIELD` and `USD_CORPORATE`
 are semiannual Act/Act ICMA and 30/360 Bond Basis respectively. `CONTINUOUS`
 uses Act/365. These are rate conventions, independent of settlement and payment rules.
