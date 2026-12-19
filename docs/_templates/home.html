@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fintoolsom · Fixed income in Python</title>
+  <meta name="description" content="Build curves and price bonds, swaps and FX trades in Chilean and international markets. Explore 20 tested Python examples.">
+  <link rel="icon" href="{{ pathto('_static/mark.svg', 1) }}">
+  <link rel="stylesheet" href="{{ pathto('_static/home.css', 1) }}">
+  <script defer src="{{ pathto('_static/curves.js', 1) }}"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="{{ pathto('index') }}"><img src="{{ pathto('_static/mark.svg', 1) }}" width="40" height="40" alt="">fintoolsom</a>
+    <nav aria-label="Main">
+      <a href="{{ pathto('guide/rates') }}">User guide</a>
+      <a href="{{ pathto('cookbook') }}">Cookbook</a>
+      <a href="{{ pathto('api/index') }}">API</a>
+      <a href="https://github.com/oliverm91/fintoolsom">GitHub ↗</a>
+    </nav>
+    <form action="{{ pathto('search') }}" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+    </form>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Python library &nbsp; / &nbsp; Documentation</div>
+      <h1>Fixed income<br><em>in Python.</em></h1>
+      <p>Build curves, value bonds and measure risk across Chilean and international markets.</p>
+      <div class="buttons">
+        <a class="primary" href="{{ pathto('start') }}">Get started <span>→</span></a>
+        <a href="{{ pathto('cookbook') }}">Explore 20 examples</a>
+      </div>
+    </div>
+    <section class="panel" aria-label="Interactive zero curves" data-series='{{ snapshot.rates|tojson }}'>
+      <div class="panel-top">
+        <h2>Zero curves</h2><time>{{ snapshot.date }}</time>
+      </div>
+      <div class="panel-note">Continuous · Act/365</div>
+      <svg id="plot" role="img" aria-label="ICP, SOFR and USD funding under ICP, from one month to ten years"></svg>
+      <div class="tenor">
+        <label for="months">Tenor <output id="term" for="months">5Y</output></label>
+        <input id="months" type="range" min="1" max="120" value="60">
+      </div>
+      <div class="quotes">
+        {% for name in ["ICP", "SOFR", "USD under ICP"] %}
+        <div><span>{{ name }}</span><output for="months">{{ "%.3f"|format(snapshot.rates[loop.index0][59]) }}%</output></div>
+        {% endfor %}
+      </div>
+      <noscript>Five-year rates shown. Enable JavaScript to explore more maturities.</noscript>
+    </section>
+  </section>
+  <section class="tasks">
+    <div class="section-title">
+      <h2>Choose a task</h2>
+      <a href="{{ pathto('methodology') }}">Valuation methodology →</a>
+    </div>
+    <div class="cards">
+      {% for target,title,description,icon in [
+        ('guide/market','Build a market','Turn swap quotes and FX points into discount and projection curves.', 'M3 3v18h19M6 16Q9 6 14 8T22 3M7 19Q12 11 16 13T22 10'),
+        ('guide/bonds','Price a bond','Move between yield, clean price and cash settlement for fixed and floating bonds.', 'M4 21V10h16v11M2 10l10-7 10 7M2 21h20M9 13v5M15 13v5'),
+        ('recipes/hedging','Hedge USD into CLP','Follow a five-year bond through a currency hedge using 73 market quotes.', 'M3 7h17l-4-4M21 17H4l4 4M3 12h5M16 12h5'),
+        ('guide/derivatives','Measure risk','Reprice swaps and FX trades and isolate the effect of a curve shift.', 'M3 21h18M5 17v-4M10 17V4M15 17V9M20 17V6')
+      ] %}
+      <a class="card" href="{{ pathto(target) }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>
+        <h3>{{ title }}</h3>
+        <p>{{ description }}</p>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <a href="{{ pathto('changelog') }}">fintoolsom · {{ release.split("+")[0] }}</a>
+  <a href="{{ pathto('glossary') }}">EN / ES glossary</a>
+  <a href="{{ pathto('guide/models') }}">Curve models</a>
+  <a href="{{ pathto('genindex') }}">Index</a>
+</footer>
+</body>
+</html>

@@ -1,8 +1,11 @@
 """Build the English manual from the checked-out package and executed recipes."""
 
 import json
-from pathlib import Path
+import re
+import sys
 from importlib.metadata import version as package_version
+from pathlib import Path
+from urllib.parse import urljoin
 
 project = "fintoolsom"
 language = "en"
@@ -73,6 +76,9 @@ def export_examples(app, exception):
             continue
         source = Path(app.outdir).parent / "jupyter_execute" / f"{name}.ipynb"
         book = json.loads(source.read_text(encoding="utf-8"))
+        book["metadata"].pop("source_map", None)
+        # Local guide links must also work when the file leaves the website.
+        page = urljoin(app.config.html_baseurl, f"{name}.html")
         for cell in book["cells"]:
             if cell["cell_type"] == "code":
                 if cell["execution_count"] is None:
@@ -80,10 +86,59 @@ def export_examples(app, exception):
                 cell["metadata"].pop("execution", None)
             else:
                 cell["source"] = [
-                    line for line in cell["source"] if "ft-download" not in line
+                    re.sub(
+                        r"\]\(([^()]+)\.md([#\w-]*)\)",
+                        lambda m: f"]({urljoin(page, m[1] + '.html' + m[2])})",
+                        line,
+                    )
+                    for line in cell["source"]
+                    if "ft-download" not in line
                 ]
         (output / source.name).write_text(json.dumps(book, indent=1), encoding="utf-8")
 
 
 def setup(app):
     app.connect("build-finished", export_examples)
+    app.connect("html-page-context", render_home)
+
+
+def render_home(app, pagename, templatename, context, doctree):
+    if pagename == "index":
+        context["snapshot"] = market_snapshot()
+        return "home.html"
+
+
+def market_snapshot():
+    """Sample the same calibrated curves as the USD/CLP cookbook."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from runpy import run_path
+    from warnings import catch_warnings, simplefilter
+
+    from dateutil.relativedelta import relativedelta
+
+    from fintoolsom.curve_builder import RedundantQuoteWarning
+    from fintoolsom.rates import CONTINUOUS
+
+    script = Path(__file__).resolve().parents[1] / "notebooks" / "main.py"
+    original_path = sys.path.copy()
+    try:
+        with redirect_stdout(StringIO()), catch_warnings():
+            simplefilter("ignore", RedundantQuoteWarning)
+            data = run_path(str(script))
+    finally:
+        sys.path[:] = original_path
+    market = data["market"]
+    curves = [
+        market.get_index_curve(data["icp"]),
+        market.get_index_curve(data["sofr"]),
+        market.get_discount_curve(data["usd"]),
+    ]
+    dates = [market.t + relativedelta(months=n) for n in range(1, 121)]
+    return {
+        "date": market.t.isoformat(),
+        "rates": [
+            [round(100 * c.get_zero_rate(d, CONTINUOUS).rate, 5) for d in dates]
+            for c in curves
+        ],
+    }

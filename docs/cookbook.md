@@ -15,8 +15,10 @@ Follow the [installation instructions](start.md#install). Download a notebook fr
 
 Each cell tests at least one calculation. The examples include outputs from the documentation build. The dated quotes illustrate a scenario and do not represent live prices.
 
+## Find a calculation
+
 ```{toctree}
-:hidden:
+:maxdepth: 2
 
 recipes/foundations
 recipes/bonds

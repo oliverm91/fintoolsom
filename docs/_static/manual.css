@@ -1,5 +1,5 @@
-.ft-brand{display:flex;align-items:center;gap:.65rem;letter-spacing:-.055em;font-size:1.55rem;padding-bottom:0}
-.ft-release{display:block;padding:.2rem 1rem .9rem;color:var(--color-foreground-secondary);font: .73rem var(--font-stack--monospace);overflow-wrap:anywhere}
+.ft-brand{display:flex;flex-direction:row;justify-content:center;align-items:center;gap:.65rem;letter-spacing:-.055em;font-size:1.55rem;padding-bottom:0}
+.ft-release{display:block;text-align:center;text-decoration:none;padding:.2rem 1rem .9rem;color:var(--color-foreground-secondary);font: .73rem var(--font-stack--monospace);overflow-wrap:anywhere}
 article h1,article h2,article h3{letter-spacing:-.035em;line-height:1.16}
 article h1{font-weight:750;margin-top:1.7rem}
 article h2{margin-top:2.25rem;padding-top:.8rem;border-top:1px solid var(--color-background-border)}

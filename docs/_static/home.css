@@ -1,0 +1,107 @@
+* { box-sizing: border-box }
+:root {
+  --ink: #0c3333;
+  --green: #006b55;
+  --body: #465e5e;
+  --line: #d6e1db;
+  --paper: #f7f9f4;
+  --card: #fefffc;
+  --mono: "SFMono-Regular", Consolas, monospace;
+}
+body { margin: 0; font: 16px/1.5 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: var(--ink); background: var(--paper) }
+h1,h2,h3,p { margin: 0 }
+a { text-decoration: none; color: inherit }
+a:hover { color: var(--green); text-decoration: underline; text-underline-offset: 4px }
+:focus-visible { outline: 3px solid #e18535; outline-offset: 4px }
+.wrap { width: min(1184px, 90%); margin-inline: auto }
+header { border-bottom: 1px solid var(--line) }
+.bar,.brand,nav,form,.panel-top,.section-title,footer,.buttons,.tenor { display: flex; align-items: center }
+.bar { min-height: 84px; gap: 3vw }
+.brand { font-weight: 750; font-size: 1.62rem; letter-spacing: -.06em; gap: 10px; margin-right: auto }
+.brand:hover,.card:hover,.buttons a:hover { text-decoration: none }
+nav,footer { gap: clamp(16px, 2.4vw, 38px) }
+nav,.buttons,.section-title a { font-weight: 600; font-size: .94rem }
+form { gap: 9px; border-radius: 10px; border: 1px solid var(--line); padding: 9px 13px; background: var(--card); color: var(--body) }
+svg:not(#plot) { width: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8 }
+input { font: inherit; color: inherit; background: none; border: none; padding: 0; margin: 0; min-width: 0 }
+input[type=search] { font-size: .9rem; width: 8rem }
+input::placeholder { color: var(--body) }
+.hero { display: grid; grid-template-columns: .93fr 1.07fr; gap: 5%; align-items: center; padding-block: clamp(45px, 5.5vw, 84px) }
+.eyebrow { text-transform: uppercase; color: var(--green); font: bold .76rem var(--mono); letter-spacing: .09em }
+.eyebrow::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f3974b; margin-right: 10px }
+h1 { margin: 1.25rem 0 1.4rem; font-size: clamp(3.6rem, 6.1vw, 5.35rem); font-weight: 720; letter-spacing: -.07em; line-height: 1 }
+h1 em { font: italic 1.07em/1 Georgia, serif; letter-spacing: -.065em; color: var(--green) }
+.hero p { max-width: 435px; color: var(--body); font-size: clamp(1.1rem, 1.6vw, 1.28rem); line-height: 1.55 }
+.buttons { gap: 12px; margin-top: 2rem; flex-wrap: wrap }
+.buttons a { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 1.3rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card) }
+.buttons .primary { color: white; background: #00634f; border-color: #00634f; gap: 1rem }
+.primary span { font-size: 1.3rem }
+.buttons a:hover { border-color: var(--green) }
+.buttons .primary:hover { background: #064b41 }
+.panel {
+  min-width: 0; background: radial-gradient(ellipse at top right, #144947, transparent 69%), #092e32;
+  color: #fbfffc; padding: 1.6rem 2rem; border-radius: 24px;
+  box-shadow: 0 15px 34px -21px #002f2f85;
+}
+.panel-top,.section-title { justify-content: space-between; gap: 8px }
+h2,h3 { letter-spacing: -.04em; font-weight: 650; line-height: 1.25 }
+.panel h2 { font-size: 1.4rem }
+.panel time,.panel-note,.tenor { font: .8rem var(--mono); color: #b9d5d1 }
+.panel-note { margin-top: .28rem }
+#plot { display: block; width: 100%; height: 178px; margin: .8rem 0 .55rem; touch-action: pan-y; cursor: crosshair }
+#plot text { fill: #bdd4d0; font: 11px var(--mono) }
+.tenor { gap: 14px; min-height: 28px }
+.tenor label { min-width: 7.3em }
+.tenor output { color: white; font-weight: 700 }
+input[type=range] { flex: 1; accent-color: #9debc9; cursor: pointer }
+.quotes { display: grid; grid-template-columns: 1fr 1fr 1.15fr; margin-top: 1rem; padding-top: 1.1rem; border-top: 1px solid #ffffff30 }
+.quotes span { display: block; color: #dcf0ed; font-size: .83rem }
+.quotes span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 7px; border-radius: 50% }
+.quotes div:nth-child(1) { --color: #83efbe }
+.quotes div:nth-child(2) { --color: #ffb874 }
+.quotes div:nth-child(3) { --color: #a7bfff }
+.quotes output { font: 500 clamp(1.12rem, 1.66vw, 1.46rem)/1.5 var(--mono); letter-spacing: -.04em }
+.section-title { margin-bottom: 1.45rem }
+.section-title h2 { font-size: 1.9rem }
+.section-title a { color: var(--green) }
+.cards { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px }
+.card { position: relative; background: var(--card); padding: 1.55rem; border-radius: 16px; border: 1px solid var(--line) }
+.card:hover { border-color: var(--green) }
+.card::after { content: "↗"; position: absolute; right: 1.4rem; top: 1.2rem; font-size: 1.2rem; color: var(--body) }
+.card svg:not(#plot) { width: 28px; color: var(--green); stroke-width: 1.6 }
+.card h3 { margin: .95rem 0 .6rem; font-size: 1.26rem }
+.card p { font-size: .965rem; color: var(--body) }
+footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2rem; margin-top: 3.75rem; font-size: .88rem; color: var(--body); flex-wrap: wrap }
+footer a:first-child { margin-right: auto; overflow-wrap: anywhere }
+@media (max-width: 1020px) {
+  .cards { grid-template-columns: 1fr 1fr }
+  .buttons a { padding-inline: 1rem; font-size: .85rem }
+  .panel { padding: 1.35rem }
+}
+@media (max-width: 880px) {
+  .wrap { width: min(630px,90%) }
+  .hero { grid-template-columns: 1fr; gap: 2.3rem }
+  .bar { padding: 1rem 0; flex-wrap: wrap; gap: 1rem }
+  nav { order: 3; width: 100%; justify-content: space-between }
+  .hero p { max-width: 510px }
+  h1 { font-size: clamp(3.2rem,12vw,4.8rem) }
+}
+@media (max-width: 560px) {
+  .cards { grid-template-columns: 1fr }
+  .section-title { align-items: start; flex-direction: column }
+  .brand { font-size: 1.3rem; gap: 6px }
+  .brand img { width: 32px; height: 32px }
+  nav { font-size: .84rem; gap: 5px }
+  input[type=search] { width: 5.8rem }
+  form { padding: 7px; gap: 4px }
+  .buttons { gap: 8px }
+  .buttons a { padding-inline: .75rem; min-height: 46px }
+  .panel { padding: 1.2rem 1rem; border-radius: 18px }
+  .quotes span { font-size: .73rem }
+  .quotes output { font-size: 1.08rem }
+  .eyebrow { font-size: .68rem }
+  footer { gap: 12px }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f0fff6; --body: #b4cdca; --green: #7ce6bf; --line: #2a4a4b; --paper: #091f22; --card: #102c30 }
+}
