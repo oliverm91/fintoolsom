@@ -3,6 +3,7 @@ from datetime import date
 
 from fintoolsom.rates.Rates import Rate
 from ..dates import AccrualContext
+from ..market.index import InterestIndex
 
 
 @dataclass
@@ -104,6 +105,8 @@ class FloatingCoupon(SwapCoupon):
     """
 
     spread: Rate
+    # A stand-alone coupon carries its index. Swap legs can supply it once.
+    index: InterestIndex | None = field(default=None, kw_only=True)
 
 
 @dataclass

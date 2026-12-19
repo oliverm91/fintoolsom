@@ -6,6 +6,7 @@ import numpy as np
 
 from ..market import Market
 from .legs import FixedLeg, SwapLeg, TermRateLeg
+from .coupons import FixedCoupon, OvernightCoupon, TermRateCoupon
 
 
 def project_flows(
@@ -20,10 +21,10 @@ def project_flows(
 
     OvernightLeg and XCCYFloatingLeg, split by start date:
 
-    * running (``start <= t < payment``): realised ``[start, t]`` (index business
+    * running (``start < t < payment``): realised ``[start, t]`` (index business
       days, or ICP level ratio) compounded with the projection ``[t, end]``, or
       fully realised when ``end <= t``.
-    * future (``start > t``): forward accrual from the projection curve.
+    * future (``start >= t``): forward accrual from the projection curve.
 
     TermRateLeg, split by fixing date:
 
@@ -67,7 +68,7 @@ def project_flows(
     if not isinstance(leg, TermRateLeg):
         # Running: started, not yet paid. With a payment lag there can be two: one
         # ended (fully realised) awaiting payment, and the next one accruing.
-        running = future_payment & (leg._start_ordinals <= t)
+        running = future_payment & (leg._start_ordinals < t)
         if not running.any():  # nothing started yet: every unpaid coupon projects
             return future_payment, _projected_flows(leg, market, future_payment)
         pure_future = future_payment & ~running
@@ -135,17 +136,72 @@ def _running_flows(leg, market: Market, mask: np.ndarray) -> np.ndarray:
     A scalar loop: `mask` holds one or two coupons, too few for array
     projection to beat scalar ``get_accrual`` (measured ~8 us slower per call).
     """
-    t = market.t
-    history = _index_history(leg, market)
     flows = []
     for i in np.flatnonzero(mask):
-        start, end, residual = leg.start_dates[i], leg.end_dates[i], leg.residuals[i]
-        realised_end = min(t, end)
-        interest = history.get_accrued_interest(residual, start, realised_end)
-        if realised_end < end:
-            interest += (residual + interest) * market.get_accrual(leg.index, t, end)
+        interest = _overnight_interest(
+            leg.index, leg.residuals[i], leg.start_dates[i], leg.end_dates[i], market
+        )
         flows.append(interest + leg.fixed_flows[i])
     return np.array(flows)
+
+
+def _overnight_interest(index, residual, start, end, market):
+    interest = 0.0
+    if start < market.t:
+        history = market.get_index(index.name)
+        interest = history.get_accrued_interest(residual, start, min(market.t, end))
+    if end > market.t:
+        interest += (residual + interest) * market.get_accrual(
+            index, max(start, market.t), end
+        )
+    return interest
+
+
+def accrued_interest(
+    coupon: FixedCoupon | OvernightCoupon | TermRateCoupon,
+    settlement: date,
+    market: Market,
+    *,
+    termination_date: date | None = None,
+) -> float:
+    """Interest earned through settlement, excluding amortization.
+
+    Observations stop at the market date. Project only the additional days
+    up to settlement, independently of the rest of the coupon.
+    """
+    if settlement < market.t:
+        raise ValueError("Settlement precedes the market date.")
+    start, end = coupon.start_date, min(settlement, coupon.end_date)
+    if end <= start:
+        return 0.0
+    n = coupon.residual
+    if isinstance(coupon, FixedCoupon):
+        return coupon.rate.get_accrued_interest(
+            n,
+            start,
+            end,
+            coupon.termination_date if coupon.context is None else None,
+            context=coupon.context,
+        )
+    index = coupon.index
+    if index is None:
+        raise ValueError("A standalone floating coupon requires its index.")
+    if isinstance(coupon, TermRateCoupon):
+        if coupon.fixing_date <= market.t:
+            rate = market.get_index(index.name).get_rate(coupon.fixing_date)
+        else:
+            window = index.calendar.add_business_days(
+                coupon.fixing_date, index.spot_lag
+            )
+            rate = market.get_index_curve(index).get_forward_rate(
+                window, index.get_maturity(window), index.rate_convention
+            )
+        interest = rate.get_accrued_interest(n, start, end)
+    else:
+        interest = _overnight_interest(index, n, start, end, market)
+    return float(
+        interest + coupon.spread.get_accrued_interest(n, start, end, termination_date)
+    )
 
 
 def _index_history(leg, market: Market):

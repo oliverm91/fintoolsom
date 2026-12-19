@@ -613,6 +613,7 @@ class TermRateLeg(FloatingLeg):
                 payment_date=pay_dates[i],
                 fx_fixing_date=fx_dates[i],
                 spread=spread,
+                index=index,
                 fixing_date=fixing_dates[i],
             )
             for i in range(n)
@@ -718,6 +719,7 @@ class OvernightLeg(FloatingLeg):
                 payment_date=pay_dates[i],
                 fx_fixing_date=fx_dates[i],
                 spread=spread,
+                index=index,
             )
             for i in range(len(schedule) - 1)
         ]

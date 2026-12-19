@@ -2,4 +2,4 @@
 
 from .coupons import FixedCoupon, FloatingCoupon, OvernightCoupon, TermRateCoupon
 from .legs import FixedLeg, FloatingLeg, OvernightLeg, TermRateLeg
-from .projection import project_flows
+from .projection import accrued_interest, project_flows
