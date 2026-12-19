@@ -2,7 +2,7 @@
 
 Port of ``notebooks/build_quotes.py`` reading ``tests/data/quotes_20260629.json``:
 CLP fixed vs ICP and USD fixed vs SOFR OIS, USD/CLP forward points and ICP/SOFR
-cross-currency basis swaps. Unlike the notebook loader, it reads the quoted
+cross-currency basis swaps. Like the notebook loader, it reads the quoted
 ``spread_bps`` and uses one ICP index (the market's risk-free index) everywhere.
 """
 

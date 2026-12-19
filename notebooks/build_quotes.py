@@ -20,7 +20,12 @@ from fintoolsom.market import (
     PaymentFrequency,
     QuotedSide,
 )
-from fintoolsom.market.index import InterestPriceIndex, RateIndex, OvernightRateIndex
+from fintoolsom.market.index import (
+    InterestPriceIndex,
+    RateIndex,
+    OvernightRateIndex,
+    OvernightInterestPriceIndex,
+)
 from fintoolsom.market.localities import Locality
 from fintoolsom.rates import (
     Rate,
@@ -41,7 +46,7 @@ _CURRENCY: dict[str, Currency] = {
 
 _INDEX: dict[str, RateIndex | InterestPriceIndex] = {
     "SOFR": OvernightRateIndex("SOFR", currency=Currency.USD),
-    "ICP": OvernightRateIndex("ICP", currency=Currency.CLP),
+    "ICP": OvernightInterestPriceIndex("ICP", currency=Currency.CLP),
 }
 
 _RATE_DC_BASE: dict[str, tuple] = {
@@ -89,8 +94,7 @@ def _float_spec(leg: dict, adj_conv) -> FloatingLegSpec:
     index = _INDEX[leg["index"]]
     currency_str = leg.get("currency")
     currency = _CURRENCY[currency_str] if currency_str else index.currency
-    spread_value = float(leg.get("spread", 0)) / 10_000
-    from fintoolsom.rates.Rates import Rate, RateConvention, LinearInterestConvention
+    spread_value = float(leg.get("spread_bps", leg.get("spread", 0))) / 10_000
 
     spread = Rate(
         RateConvention(
