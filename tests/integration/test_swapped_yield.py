@@ -1,6 +1,7 @@
 """Real CLP/USD inputs and the basis sign on the USD leg."""
 
-from pathlib import Path
+import json
+from datetime import date
 
 import pytest
 
@@ -15,15 +16,15 @@ from fintoolsom.market import (
     OvernightInterestPriceIndex,
 )
 from fintoolsom.rates import CL_BOND_YIELD, SOFR_CONVENTION, US_BOND_YIELD, Rate
-from market_checks.build_quotes import build_quotes
+from market_checks.build_quotes import QUOTES_FILE, build_quotes
 from tests.factories.clbond_factory import bullet_clbond, bullet_coupons
-from tests.factories.quote_factory import QUOTE_DATE, SOFR, built_market
-
-QUOTES = Path(__file__).resolve().parents[2] / "market_checks" / "quotes.json"
+from tests.factories.quote_factory import SOFR, built_market, load_quotes
 
 
-def test_snapshot_loads_quoted_basis_in_basis_points():
-    quotes = build_quotes(QUOTE_DATE, QUOTES)
+def test_snapshot_loads_quoted_basis_in_basis_points(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    quotes = build_quotes()
+    assert len(quotes) == 73
     basis = next(
         q
         for q in quotes
@@ -36,10 +37,24 @@ def test_snapshot_loads_quoted_basis_in_basis_points():
     assert basis.receive_leg.spread.rate == 0
 
 
+def test_snapshot_supports_custom_path_and_date(tmp_path):
+    group = json.loads(QUOTES_FILE.read_text(encoding="utf-8"))[0]
+    group["quotes"] = group["quotes"][:1]
+    path = tmp_path / "one_quote.json"
+    path.write_text(json.dumps([group]), encoding="utf-8")
+    quote_date = date(2025, 1, 15)
+    (quote,) = load_quotes(quote_date, path=path)
+    assert quote.quote_date == quote_date
+
+    group["quoteType"] = "UnknownQuote"
+    path.write_text(json.dumps([group]), encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported quote type"):
+        build_quotes(quote_date, path)
+
+
 @pytest.fixture(scope="module")
 def snapshot_curves():
-    quotes = build_quotes(QUOTE_DATE, QUOTES)
-    market, _ = built_market(quotes)
+    market, quotes = built_market()
     five_year = [q for q in quotes if str(q.term) == "5Y"]
     swaps = {
         q.fixed_leg.currency: q.fixed_leg.rate.rate

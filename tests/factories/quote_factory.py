@@ -1,16 +1,9 @@
-"""Real quote set (CLP/USD, 2026-06-29) and the market built from it.
-
-Port of ``market_checks/build_quotes.py`` reading ``tests/data/quotes_20260629.json``:
-CLP fixed vs ICP and USD fixed vs SOFR OIS, USD/CLP forward points and ICP/SOFR
-cross-currency basis swaps. Like the market check loader, it reads the quoted
-``spread_bps`` and uses one ICP index (the market's risk-free index) everywhere.
-"""
+"""CLP/USD markets and synthetic quotes built on the shared market snapshot."""
 
 from __future__ import annotations
 
 import dataclasses
 import functools
-import json
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
@@ -32,8 +25,6 @@ from fintoolsom.market import (
     IRBasisQuote,
     IRSQuote,
     Market,
-    OvernightInterestPriceIndex,
-    OvernightRateIndex,
     PaymentFrequency,
     QuotedSide,
 )
@@ -44,153 +35,23 @@ from fintoolsom.market.index_history import (
     OvernightRateHistory,
     TermRateHistory,
 )
-from fintoolsom.market.localities import Locality
 from fintoolsom.rates import (
-    CompoundedInterestConvention,
     LinearInterestConvention,
     Rate,
     RateConvention,
 )
+from market_checks.build_quotes import ICP, QUOTE_DATE, QUOTES_FILE, SOFR, build_quotes
 
-QUOTES_FILE = Path(__file__).resolve().parent.parent / "data" / "quotes_20260629.json"
-QUOTE_DATE = date(2026, 6, 29)
 USDCLP_SPOT = 900.0
 SOFR_FIXING = 0.0525
-
-SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
-ICP = OvernightInterestPriceIndex("ICP", currency=Currency.CLP)
 USDCLP = CurrencyPair(Currency.USD, Currency.CLP)
-
-_CURRENCY = {"USD": Currency.USD, "CLP": Currency.CLP}
-_INDEX = {"SOFR": SOFR, "ICP": ICP}
-_INTEREST = {
-    "Linear": LinearInterestConvention,
-    "Compounded": CompoundedInterestConvention,
-}
-# The fixed rate's day count, by the "day_count_convention" key of the JSON.
-_DAY_COUNT = {"TF_Actual360": (ActualDayCountConvention, 360)}
-
-
-def _merge(base: dict, override: dict) -> dict:
-    out = deepcopy(base)
-    for k, v in override.items():
-        out[k] = (
-            _merge(out[k], v)
-            if isinstance(out.get(k), dict) and isinstance(v, dict)
-            else v
-        )
-    return out
-
-
-def _fixed_spec(leg: dict, adj, tf_key: str) -> FixedLegSpec:
-    dcc, base = _DAY_COUNT[tf_key]
-    convention = RateConvention(
-        _INTEREST[leg.get("interest_convention", "Linear")], dcc, base
-    )
-    return FixedLegSpec(
-        currency=_CURRENCY[leg["currency"]],
-        payment_frequency=PaymentFrequency[leg["payment_frequency"]],
-        adj_convention=adj,
-        rate=Rate(convention, leg["rate"]),
-    )
-
-
-def _float_spec(leg: dict, adj) -> FloatingLegSpec:
-    index = _INDEX[leg["index"]]
-    spread = Rate(
-        RateConvention(LinearInterestConvention, ActualDayCountConvention, 360),
-        leg.get("spread_bps", 0.0) / 10_000,
-    )
-    return FloatingLegSpec(
-        currency=_CURRENCY[leg["currency"]] if "currency" in leg else index.currency,
-        payment_frequency=PaymentFrequency[leg["payment_frequency"]],
-        adj_convention=adj,
-        index=index,
-        spread=spread,
-    )
 
 
 def load_quotes(
     quote_date: date = QUOTE_DATE, path: Path = QUOTES_FILE
 ) -> list[InstrumentQuote]:
-    """Every quote of the JSON file, as InstrumentQuote objects."""
-    groups = json.loads(path.read_text(encoding="utf-8"))
-    quotes: list[InstrumentQuote] = []
-    for group in groups:
-        if group["term_adj_convention"] != "ModifiedFollowingConvention":
-            raise ValueError(
-                f"Unsupported adjustment {group['term_adj_convention']!r}."
-            )
-        adj = ModifiedFollowingConvention(group["term_calendar"])
-        tf_key = group.get("day_count_convention")
-        common = dict(
-            quote_date=quote_date,
-            adj_convention=adj,
-            spot_lag=group.get("spot_lag", 2),
-            stub_first=group.get("stub_first", True),
-            long_stub=group.get("long_stub", False),
-        )
-        for q in group["quotes"]:
-            term = Term(q["term"]["value"], TermUnit[q["term"]["unit"]], adj)
-            collateral_name = q.get("collateral_index", group.get("collateral_index"))
-            collateral = _INDEX[collateral_name] if collateral_name else None
-            kind = group["quoteType"]
-            if kind == "IRSQuote":
-                quotes.append(
-                    IRSQuote(
-                        quoted_side=QuotedSide[group["quoted_side"]],
-                        term=term,
-                        collateral_index=collateral,
-                        fixed_leg=_fixed_spec(
-                            _merge(group["fixed_leg"], q.get("fixed_leg", {})),
-                            adj,
-                            tf_key,
-                        ),
-                        floating_leg=_float_spec(
-                            _merge(group["floating_leg"], q.get("floating_leg", {})),
-                            adj,
-                        ),
-                        **common,
-                    )
-                )
-            elif kind == "CrossCurrencyFloatFloatQuote":
-                quotes.append(
-                    CrossCurrencyFloatFloatQuote(
-                        quoted_side=QuotedSide[group["quoted_side"]],
-                        term=term,
-                        collateral_index=collateral,
-                        receive_leg=_float_spec(
-                            _merge(group["receive_leg"], q.get("receive_leg", {})),
-                            adj,
-                        ),
-                        pay_leg=_float_spec(
-                            _merge(group["pay_leg"], q.get("pay_leg", {})), adj
-                        ),
-                        **common,
-                    )
-                )
-            elif kind == "ForwardPointsQuote":
-                base, quote_ccy = group["currency_pair"]
-                quotes.append(
-                    ForwardPointsQuote(
-                        currency_pair=CurrencyPair(
-                            _CURRENCY[base], _CURRENCY[quote_ccy]
-                        ),
-                        value=q["value"],
-                        is_buy=group["is_buy"],
-                        points_divisor=group.get("points_divisor", 1),
-                        term=term,
-                        quote_date=quote_date,
-                        spot_lag=group.get("spot_lag", 2),
-                        payment_lag=group.get("payment_lag", 1),
-                        locality=Locality[group["locality"]]
-                        if group.get("locality")
-                        else None,
-                    )
-                )
-            else:
-                raise ValueError(f"Unsupported quote type {kind!r}.")
-    return quotes
+    """Keep the test helpers' date and path overrides on the shared loader."""
+    return build_quotes(quote_date, path)
 
 
 def quote_market(t: date = QUOTE_DATE) -> Market:

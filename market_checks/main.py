@@ -1,25 +1,21 @@
 import sys
-from datetime import date
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from build_quotes import build_quotes
+from market_checks.build_quotes import ICP, QUOTE_DATE, SOFR, build_quotes
 from fintoolsom.curve_builder import build_curves
 from fintoolsom.market import IRSQuote, CrossCurrencyFloatFloatQuote, ForwardPointsQuote
-from fintoolsom.market import CurrencyName, Currency, CurrencyPair, Market
+from fintoolsom.market import Currency, CurrencyPair, Market
 from fintoolsom.rates import Rate, RateConvention, LinearInterestConvention
 from fintoolsom.market.currencies import FX_RateData, FX_Rate
-from fintoolsom.market.index import OvernightRateIndex, OvernightInterestPriceIndex
 from fintoolsom.market.index_history import (
     OvernightRateHistory,
     OvernightInterestPriceHistory,
 )
 
-QUOTES_FILE = Path(__file__).parent / "quotes.json"
-
-t = date(2026, 6, 29)
-quotes = build_quotes(t, str(QUOTES_FILE))
+t = QUOTE_DATE
+quotes = build_quotes(t)
 
 print(f"Total quotes loaded: {len(quotes)}\n")
 
@@ -44,9 +40,8 @@ for type_name, qs in by_type.items():
             print(f"  {q.term}  points={q.value}")
     print()
 
-usd = Currency(CurrencyName.USD)
-clp = Currency(CurrencyName.CLP)
-sofr = OvernightRateIndex("SOFR", currency=usd)
+usd, clp = Currency.USD, Currency.CLP
+sofr, icp = SOFR, ICP
 
 sofr_data = OvernightRateHistory(
     sofr,
@@ -59,7 +54,6 @@ sofr_data = OvernightRateHistory(
         )
     },
 )
-icp = OvernightInterestPriceIndex("ICP", currency=clp)
 icp_data = OvernightInterestPriceHistory(icp, {t: 100.0})
 cp = CurrencyPair(usd, clp)
 

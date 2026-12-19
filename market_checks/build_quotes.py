@@ -1,3 +1,5 @@
+"""Load market quotes for the CLP/USD example and its regression tests."""
+
 from __future__ import annotations
 
 import json
@@ -20,12 +22,7 @@ from fintoolsom.market import (
     PaymentFrequency,
     QuotedSide,
 )
-from fintoolsom.market.index import (
-    InterestPriceIndex,
-    RateIndex,
-    OvernightRateIndex,
-    OvernightInterestPriceIndex,
-)
+from fintoolsom.market.index import OvernightInterestPriceIndex, OvernightRateIndex
 from fintoolsom.market.localities import Locality
 from fintoolsom.rates import (
     Rate,
@@ -35,7 +32,10 @@ from fintoolsom.rates import (
 )
 
 
-# ── Lookup tables ────────────────────────────────────────────────────────────
+QUOTES_FILE = Path(__file__).resolve().with_name("quotes.json")
+QUOTE_DATE = date(2026, 6, 29)
+SOFR = OvernightRateIndex("SOFR", currency=Currency.USD)
+ICP = OvernightInterestPriceIndex("ICP", currency=Currency.CLP)
 
 _CURRENCY: dict[str, Currency] = {
     "USD": Currency.USD,
@@ -44,10 +44,7 @@ _CURRENCY: dict[str, Currency] = {
     "GBP": Currency.GBP,
 }
 
-_INDEX: dict[str, RateIndex | InterestPriceIndex] = {
-    "SOFR": OvernightRateIndex("SOFR", currency=Currency.USD),
-    "ICP": OvernightInterestPriceIndex("ICP", currency=Currency.CLP),
-}
+_INDEX = {"SOFR": SOFR, "ICP": ICP}
 
 _RATE_DC_BASE: dict[str, tuple] = {
     "TF_Actual360": (ActualDayCountConvention, 360),
@@ -115,11 +112,12 @@ def _float_spec(leg: dict, adj_conv) -> FloatingLegSpec:
 
 
 def build_quotes(
-    quote_date: date,
-    quotes_file_path: str = "quotes.json",
+    quote_date: date = QUOTE_DATE,
+    quotes_file_path: str | Path = QUOTES_FILE,
 ) -> list[InstrumentQuote]:
+    """Build a fresh set of quotes, using the bundled snapshot by default."""
     path = Path(quotes_file_path)
-    with open(path) as f:
+    with path.open(encoding="utf-8") as f:
         groups: list[dict] = json.load(f)
 
     result: list[InstrumentQuote] = []
@@ -203,5 +201,7 @@ def build_quotes(
                         locality=Locality[locality_str] if locality_str else None,
                     )
                 )
+            else:
+                raise ValueError(f"Unsupported quote type {quote_type!r}.")
 
     return result
