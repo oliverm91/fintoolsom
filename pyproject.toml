@@ -35,6 +35,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/oliverm91/fintoolsom"
+Documentation = "https://oliverm91.github.io/fintoolsom/"
 
 [dependency-groups]
 dev = [

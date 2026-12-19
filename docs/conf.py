@@ -44,6 +44,7 @@ html_favicon = "_static/mark.svg"
 html_baseurl = "https://oliverm91.github.io/fintoolsom/"
 html_show_copyright = False
 html_show_sourcelink = False
+html_copy_source = False
 html_theme_options = {
     "light_css_variables": {
         "color-brand-primary": "#006450",

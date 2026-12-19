@@ -10,6 +10,14 @@ Financial calculations in pure Python, specialised in the Chilean market (ICP, U
 CLP/USD cross-currency): dates and calendars, rates and curves, curve
 bootstrapping, CSA-aware derivatives valuation, Chilean and international bonds. Meant for personal use.
 
+## Documentation
+
+[Read the manual](https://oliverm91.github.io/fintoolsom/) or
+[preview it locally](docs/README.md). Start with [a deposit valuation](docs/start.md)
+and explore [20 runnable examples](docs/cookbook.md), including the
+[USD-to-CLP bond hedge](docs/recipes/hedging.md). The site also includes
+financial methodology, a bilingual glossary and a searchable Python API.
+
 ## Packages
 
 | Package | Contents |
@@ -170,7 +178,7 @@ builds ICP, SOFR and USD curves from a full set of real 2026-06-29 quotes.
 
 ## Install
 
-`pip install fintoolsom`, or from source: `pip install git+https://github.com/oliverm91/fintoolsom.git --upgrade`.
+Use `uv add fintoolsom` for the published package or `uv sync --locked` in a source checkout.
 Python 3.11 or later. Dependencies: numpy, scipy, holidays, python-dateutil.
 
 ## Development
