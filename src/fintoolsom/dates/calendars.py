@@ -56,6 +56,7 @@ class Calendar:
     Examples
     --------
     >>> from datetime import date
+    >>> from fintoolsom.dates import Calendar
     >>> cal = Calendar("CL")
     >>> cal.is_holiday(date(2026, 12, 8))
     True

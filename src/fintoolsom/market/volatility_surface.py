@@ -814,14 +814,23 @@ class VolatilitySurface:
     --------
     Two tenors (1M and 3M) by three quotes (25-delta put, ATM, 75-delta put):
 
+    >>> from datetime import date, timedelta
+    >>> from fintoolsom.market import VolatilitySurface
+    >>> from fintoolsom.rates import InterpolationMethod, PillarCurve
+    >>> today = date(2026, 6, 29)
     >>> days = [30, 90]
+    >>> maturities = [today + timedelta(days=n) for n in days]
+    >>> usd_curve = PillarCurve.from_dfs(
+    ...     today, maturities, [0.996, 0.988], InterpolationMethod.PiecewiseConstant
+    ... )
     >>> deltas = [25, "atm", 75]
     >>> vols = [
     ...     [0.125, 0.120, 0.118],  # 30 days:  25P, ATM, 75P
     ...     [0.130, 0.124, 0.121],  # 90 days:  25P, ATM, 75P
     ... ]
-    >>> surface = VolatilitySurface(days, deltas, vols, usd_curve)  # doctest: +SKIP
-    >>> surface.get_volatility(log_moneyness=0.01, days=60)  # doctest: +SKIP
+    >>> surface = VolatilitySurface(days, deltas, vols, usd_curve)
+    >>> print(f"{surface.get_volatility(log_moneyness=0.01, days=60):.4%}")
+    12.1882%
     """
 
     def __init__(
