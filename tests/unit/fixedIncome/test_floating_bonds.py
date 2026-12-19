@@ -160,3 +160,57 @@ def test_missing_fixings_and_bad_contracts():
         InternationalBond(
             [OvernightCoupon(100, 0, A, B, B, SPREAD, index=SOFR)], "usd", 100
         )
+
+
+@pytest.mark.parametrize("bps", [-50, 0, 150, 350])
+@pytest.mark.parametrize(
+    "key", ["dirty_price", "clean_price", "amount", "present_value", "irr"]
+)
+def test_margin_in_both_directions(bps, key):
+    note, m = bond(), market()
+    quote = note.valuate(T, market=m, discount_margin_bps=bps, fx=1.25)
+    f1, f2 = note.project(T, m).flows_amount
+    growth1 = exp(0.04 * 87 / 365) + bps / 10000 * 87 / 360
+    growth2 = exp(0.04 * 91 / 365) + bps / 10000 * 91 / 360
+    assert quote.dirty_price == pytest.approx((f1 + f2 / growth2) / growth1, abs=1e-11)
+    back = note.valuate(T, market=m, fx=1.25, **{key: getattr(quote, key)})
+    assert back.discount_margin_bps == pytest.approx(bps, abs=1e-8)
+    assert back.amount == pytest.approx(quote.amount)
+    assert quote.accrued_interest == pytest.approx(100 * 0.045 * 3 / 360)
+
+
+def test_margin_equals_quoted_spread_at_par_on_reset():
+    note = bond()
+    m = market(A, projection=0.04, discount=0.04)
+    m.indexes_history.clear()
+    v = note.valuate(A, market=m, discount_margin_bps=150)
+    assert v.clean_price == pytest.approx(100, abs=1e-11)
+    assert note.valuate(
+        A, market=m, clean_price=100
+    ).discount_margin_bps == pytest.approx(150)
+    assert note.valuate_from_market(A, m).discount_margin_bps == 0
+    assert (
+        note.valuate_from_market(A, m, discount_curve=flat_curve(A, 0.07)).amount
+        < v.amount
+    )
+
+
+def test_margin_basis_and_validation():
+    from fintoolsom.dates import Actual365
+
+    m = market(A, projection=0.04, discount=0.04)
+    note = InternationalBond(
+        bond().coupons.coupons, "usd", 100, discount_margin_basis=Actual365()
+    )
+    assert note.copy().valuate(
+        A, market=m, clean_price=100
+    ).discount_margin_bps == pytest.approx(150 * 365 / 360)
+    for kw in [
+        dict(discount_margin_bps=150, dirty_price=100),
+        dict(discount_margin_bps=-50000),
+        dict(discount_margin_bps=float("nan")),
+    ]:
+        with pytest.raises(ValueError):
+            note.valuate(A, market=m, **kw)
+    with pytest.raises(ValueError, match="discount curve"):
+        note.project(A, m).valuate(A, discount_margin_bps=150)

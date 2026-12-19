@@ -6,7 +6,8 @@ from datetime import date
 from math import isfinite
 from typing import Self
 
-from ..dates import AccrualContext, Tenor
+from ..dates import AccrualContext, Actual360, Tenor, TimeFraction
+from .discount_margin import MarginDiscount
 from ..rates import US_BOND_YIELD, Compounded, Curve, Rate, RateConvention
 from ..market import Currency, CurrencyName, Market
 from .FloatingSchedule import FloatingSchedule, ScheduledCoupon, ScheduledLeg
@@ -60,6 +61,7 @@ class BondValuation:
     present_value: float
     amount: float
     irr: Rate
+    discount_margin_bps: float | None = None
 
 
 def _positive(value: float, name: str) -> float:
@@ -77,6 +79,8 @@ class InternationalBond(Bond):
         currency: str,
         notional: float,
         yield_convention: BondYieldConvention | RateConvention = US_BOND_YIELD,
+        *,
+        discount_margin_basis: TimeFraction = Actual360(),
     ):
         if isinstance(yield_convention, RateConvention):
             rule = yield_convention.compounding
@@ -84,6 +88,9 @@ class InternationalBond(Bond):
             yield_convention = BondYieldConvention(yield_convention, frequency)
         if not isinstance(yield_convention, BondYieldConvention):
             raise TypeError("Expected a BondYieldConvention or RateConvention.")
+        if not isinstance(discount_margin_basis, TimeFraction):
+            raise TypeError("Expected a TimeFraction for discount_margin_basis.")
+        self.discount_margin_basis = discount_margin_basis
         self.yield_convention = yield_convention
         super().__init__(coupons, currency, notional, yield_convention.rate_convention)
         table = self.coupons.coupons
@@ -117,11 +124,16 @@ class InternationalBond(Bond):
             self.currency,
             self.notional,
             self.yield_convention,
+            discount_margin_basis=self.discount_margin_basis,
         )
 
     def copy(self) -> Self:
         return type(self)(
-            self.coupons, self.currency, self.notional, self.yield_convention
+            self.coupons,
+            self.currency,
+            self.notional,
+            self.yield_convention,
+            discount_margin_basis=self.discount_margin_basis,
         )
 
     def _current(self, date: date) -> Coupon | ScheduledCoupon:
@@ -267,6 +279,8 @@ class InternationalBond(Bond):
         date: date,
         *,
         market: Market | None = None,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float | None = None,
         clean_price: float | None = None,
         dirty_price: float | None = None,
         irr: Rate | None = None,
@@ -278,43 +292,79 @@ class InternationalBond(Bond):
         if (
             sum(
                 x is not None
-                for x in (clean_price, dirty_price, irr, present_value, amount)
+                for x in (
+                    clean_price,
+                    dirty_price,
+                    irr,
+                    present_value,
+                    amount,
+                    discount_margin_bps,
+                )
             )
             != 1
         ):
             raise ValueError(
-                "Provide exactly one of clean_price, dirty_price, irr, present_value or amount."
+                "Provide exactly one of clean_price, dirty_price, irr, present_value, amount or discount_margin_bps."
             )
-        if market is not None:
-            return self.project(date, market).valuate(
-                date,
-                clean_price=clean_price,
-                dirty_price=dirty_price,
-                irr=irr,
-                present_value=present_value,
-                amount=amount,
-                fx=fx,
+        resolved = self if market is None else self.project(date, market)
+        accrued = resolved.get_accrued_interest(date)
+        discount = None
+        if discount_curve is not None or market is not None:
+            discount = resolved._margin_discount(
+                date, resolved._discount_curve(market, discount_curve)
             )
-        accrued = self.get_accrued_interest(date)
-        if irr is not None:
+        if discount_margin_bps is not None:
+            if discount is None:
+                raise ValueError(
+                    "A discount margin requires a market or a discount curve."
+                )
+            present_value = discount.pv(discount_margin_bps)
+        elif irr is not None:
             if not isinstance(irr, Rate):
                 raise TypeError("irr must be a Rate.")
-            if irr.rate_convention != self.irr_default_convention:
+            if irr.rate_convention != resolved.irr_default_convention:
                 raise ValueError("The yield must use the bond's yield convention.")
-            present_value = self.get_present_value(date, irr)
+            present_value = resolved.get_present_value(date, irr)
         elif amount is not None:
-            present_value = self.get_present_value_from_amount(amount, fx)
+            present_value = resolved.get_present_value_from_amount(amount, fx)
         elif clean_price is not None:
             dirty_price = clean_price + accrued
         if dirty_price is None:
-            dirty_price = self.get_dirty_price_from_present_value(date, present_value)
+            dirty_price = resolved.get_dirty_price_from_present_value(
+                date, present_value
+            )
         else:
-            present_value = self.get_present_value_from_dirty_price(date, dirty_price)
-        amount = self.get_amount_from_present_value(present_value, fx)
+            present_value = resolved.get_present_value_from_dirty_price(
+                date, dirty_price
+            )
+        amount = resolved.get_amount_from_present_value(present_value, fx)
         if irr is None:
-            irr = self.get_irr_from_present_value(date, present_value)
+            irr = resolved.get_irr_from_present_value(date, present_value)
+        if discount is not None and discount_margin_bps is None:
+            discount_margin_bps = discount.margin_bps(present_value)
         return BondValuation(
-            dirty_price - accrued, dirty_price, accrued, present_value, amount, irr
+            dirty_price - accrued,
+            dirty_price,
+            accrued,
+            present_value,
+            amount,
+            irr,
+            discount_margin_bps,
+        )
+
+    def _discount_curve(self, market: Market, discount_curve: Curve | None) -> Curve:
+        if discount_curve is not None:
+            return discount_curve
+        return market.get_discount_curve(Currency(CurrencyName(self.currency.upper())))
+
+    def _margin_discount(self, date: date, curve: Curve) -> MarginDiscount:
+        return MarginDiscount(
+            date,
+            self.coupons.get_remaining_end_dates(date),
+            self.coupons.get_remaining_flows(date),
+            curve,
+            self.discount_margin_basis,
+            self.yield_context,
         )
 
     def valuate_from_market(
@@ -326,13 +376,10 @@ class InternationalBond(Bond):
         fx: float = 1.0,
     ) -> BondValuation:
         """Project with index curves and discount separately to settlement."""
-        resolved = self.project(date, market)
-        curve = (
-            discount_curve
-            if discount_curve is not None
-            else market.get_discount_curve(
-                Currency(CurrencyName(self.currency.upper()))
-            )
+        return self.valuate(
+            date,
+            market=market,
+            discount_curve=discount_curve,
+            discount_margin_bps=0.0,
+            fx=fx,
         )
-        pv = resolved.get_present_value_zc(date, curve)
-        return resolved.valuate(date, present_value=pv, fx=fx)
