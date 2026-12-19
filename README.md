@@ -13,7 +13,7 @@ bootstrapping, CSA-aware derivatives valuation, Chilean and international bonds.
 ## Documentation
 
 [Read the manual](https://oliverm91.github.io/fintoolsom/) or
-[preview it locally](docs/README.md). Start with [a deposit valuation](docs/start.md)
+[preview it locally](docs/README.md). Start with [a Chilean Treasury bond valuation](docs/start.md)
 and explore [20 runnable examples](docs/cookbook.md), including the
 [USD-to-CLP bond hedge](docs/recipes/hedging.md). The site also includes
 financial methodology, a bilingual glossary and a searchable Python API.

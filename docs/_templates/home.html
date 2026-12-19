@@ -14,9 +14,9 @@
   <div class="wrap bar">
     <a class="brand" href="{{ pathto('index') }}"><img src="{{ pathto('_static/mark.svg', 1) }}" width="40" height="40" alt="">fintoolsom</a>
     <nav aria-label="Main">
-      <a href="{{ pathto('guide/rates') }}">User guide</a>
+      <a href="{{ pathto('methodology') }}">Methodology</a>
       <a href="{{ pathto('cookbook') }}">Cookbook</a>
-      <a href="{{ pathto('api/index') }}">API</a>
+      <a href="{{ pathto('api/index') }}">Python API</a>
       <a href="https://github.com/oliverm91/fintoolsom">GitHub ↗</a>
     </nav>
     <form action="{{ pathto('search') }}" role="search">
@@ -30,17 +30,18 @@
     <div>
       <div class="eyebrow">Python library &nbsp; / &nbsp; Documentation</div>
       <h1>Fixed income<br><em>in Python.</em></h1>
-      <p>Build curves, value bonds and measure risk across Chilean and international markets.</p>
+      <p>Use fintoolsom to price bonds, build yield curves and hedge cross-currency cash flows in Chilean and international markets.</p>
       <div class="buttons">
-        <a class="primary" href="{{ pathto('start') }}">Get started <span>→</span></a>
+        <a class="primary" href="{{ pathto('start') }}">Price a BTP <span>→</span></a>
         <a href="{{ pathto('cookbook') }}">Explore 20 examples</a>
       </div>
     </div>
-    <section class="panel" aria-label="Interactive zero curves" data-series='{{ snapshot.rates|tojson }}'>
+    <section class="panel" aria-label="Interactive USD/CLP forward example" data-series='{{ snapshot.rates|tojson }}' data-fx='{{ snapshot.forwards|tojson }}'>
       <div class="panel-top">
-        <h2>Zero curves</h2><time>{{ snapshot.date }}</time>
+        <h2>Hedge USD 100,000</h2><time>{{ snapshot.date }}</time>
       </div>
-      <div class="panel-note">Continuous · Act/365</div>
+      <p class="panel-note">Move the slider to lock in a USD/CLP rate for a future payment.</p>
+      <div class="legend">Zero rates · Continuous Act/365</div>
       <svg id="plot" role="img" aria-label="ICP, SOFR and USD funding under ICP, from one month to ten years"></svg>
       <div class="tenor">
         <label for="months">Tenor <output id="term" for="months">5Y</output></label>
@@ -51,6 +52,16 @@
         <div><span>{{ name }}</span><output for="months">{{ "%.3f"|format(snapshot.rates[loop.index0][59]) }}%</output></div>
         {% endfor %}
       </div>
+      <div class="demo">
+        <pre><code>delivery = m.t + relativedelta(months=<b id="n">60</b>)
+fx = m.<strong>get_future_fx_rate</strong>(delivery, pair)
+pesos = <b>100_000</b> * fx.value</code></pre>
+        <div class="answer">
+          <output for="months" id="amount">CLP {{ "{:,.0f}".format(snapshot.forwards[59] * 100000) }}</output>
+          <output for="months" id="fx">{{ "%.4f"|format(snapshot.forwards[59]) }} CLP/USD</output>
+        </div>
+      </div>
+      <a class="source" href="{{ pathto('recipes/hedging') }}#how-much-clp-can-you-lock-in">Reproduce with 73 quotes →</a>
       <noscript>Five-year rates shown. Enable JavaScript to explore more maturities.</noscript>
     </section>
   </section>
@@ -61,10 +72,10 @@
     </div>
     <div class="cards">
       {% for target,title,description,icon in [
-        ('guide/market','Build a market','Turn swap quotes and FX points into discount and projection curves.', 'M3 3v18h19M6 16Q9 6 14 8T22 3M7 19Q12 11 16 13T22 10'),
-        ('guide/bonds','Price a bond','Move between yield, clean price and cash settlement for fixed and floating bonds.', 'M4 21V10h16v11M2 10l10-7 10 7M2 21h20M9 13v5M15 13v5'),
+        ('recipes/market','Build a market','Turn swap quotes and FX points into discount and projection curves.', 'M3 3v18h19M6 16Q9 6 14 8T22 3M7 19Q12 11 16 13T22 10'),
+        ('recipes/bonds','Price a bond','Compare Chilean settlement with clean and dirty prices on an amortizing note.', 'M4 21V10h16v11M2 10l10-7 10 7M2 21h20M9 13v5M15 13v5'),
         ('recipes/hedging','Hedge USD into CLP','Follow a five-year bond through a currency hedge using 73 market quotes.', 'M3 7h17l-4-4M21 17H4l4 4M3 12h5M16 12h5'),
-        ('guide/derivatives','Measure risk','Reprice swaps and FX trades and isolate the effect of a curve shift.', 'M3 21h18M5 17v-4M10 17V4M15 17V9M20 17V6')
+        ('recipes/foundations','Fit a curve','Convert rates, interpolate discount factors and fit a Nelson–Siegel–Svensson model.', 'M3 21h18M5 17v-4M10 17V4M15 17V9M20 17V6')
       ] %}
       <a class="card" href="{{ pathto(target) }}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>
@@ -76,9 +87,9 @@
   </section>
 </main>
 <footer class="wrap">
-  <a href="{{ pathto('changelog') }}">fintoolsom · {{ release.split("+")[0] }}</a>
+  <span>fintoolsom · v{{ release.split("+")[0] }}</span>
   <a href="{{ pathto('glossary') }}">EN / ES glossary</a>
-  <a href="{{ pathto('guide/models') }}">Curve models</a>
+  <a href="{{ pathto('api/models') }}">Curve models</a>
   <a href="{{ pathto('genindex') }}">Index</a>
 </footer>
 </body>

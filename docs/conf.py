@@ -88,7 +88,7 @@ def export_examples(app, exception):
             else:
                 cell["source"] = [
                     re.sub(
-                        r"\]\(([^()]+)\.md([#\w-]*)\)",
+                        r"\]\(([^()]+)\.(?:md|rst)([#\w-]*)\)",
                         lambda m: f"]({urljoin(page, m[1] + '.html' + m[2])})",
                         line,
                     )
@@ -138,6 +138,7 @@ def market_snapshot():
     dates = [market.t + relativedelta(months=n) for n in range(1, 121)]
     return {
         "date": market.t.isoformat(),
+        "forwards": [market.get_future_fx_rate(d, data["cp"]).value for d in dates],
         "rates": [
             [round(100 * c.get_zero_rate(d, CONTINUOUS).rate, 5) for d in dates]
             for c in curves

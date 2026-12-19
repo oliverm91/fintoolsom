@@ -1,6 +1,7 @@
 // Monthly zero rates sampled at build time, in percentage points.
 const svg = document.querySelector("#plot");
 const series = JSON.parse(document.querySelector(".panel").dataset.series);
+const forwards = JSON.parse(document.querySelector(".panel").dataset.fx);
 const slider = document.querySelector("#months");
 const quotes = [...document.querySelectorAll(".quotes div")];
 const colors = quotes.map(el => getComputedStyle(el).getPropertyValue("--color"));
@@ -24,6 +25,12 @@ function selectMonth() {
   const label = month % 12 ? month + "M" : (month / 12) + "Y";
   document.querySelector("#term").value = label;
   slider.setAttribute("aria-valuetext", month + " months");
+  const forward = forwards[month - 1];
+  document.querySelector("#n").textContent = month;
+  document.querySelector("#fx").value = forward.toFixed(4) + " CLP/USD";
+  document.querySelector("#amount").value = "CLP " + (100000 * forward).toLocaleString(
+    "en-US", { maximumFractionDigits: 0 }
+  );
   cursor.setAttribute("x1", x(month));
   cursor.setAttribute("x2", x(month));
   series.forEach((rates, i) => {

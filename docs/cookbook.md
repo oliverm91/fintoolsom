@@ -1,25 +1,35 @@
 # Cookbook
 
-Twenty worked examples in four notebooks. Start with a question below. Within each notebook run the cells in order, as later calculations reuse earlier results.
+Start with a price you need to explain, a trade to hedge or a market to calibrate. Each walkthrough combines the contract terms, runnable Python and a check on the answer.
 
-| I want to… | Notebook | Inputs |
-|---|---|---|
-| Roll payments, convert rates, price deposits or fit a term structure | [01–05 · Dates, rates and curves](recipes/foundations.md) | Six discount factors |
-| Settle a Chilean bond, invert a price, measure risk or bootstrap a curve | [06–09 · From coupon to settlement](recipes/bonds.md) | Two coupon schedules |
-| Calibrate a market, shock a swap, price an NDF or check option parity | [10–14 · Curves, swaps and FX](recipes/market.md) | Nine synthetic quotes |
-| Reprice a basis swap, hedge USD cash flows or value a floating note | [15–20 · A USD bond in CLP](recipes/hedging.md) | 73 repository quotes |
+## New to fintoolsom?
 
-## Run the examples locally
+[Your first valuation →](start.md) Take a Chilean Treasury bond from a dealer's yield of 5.1919% to a peso settlement amount. Recover the yield from the ticket and measure the effect of one more basis point.
 
-Follow the [installation instructions](start.md#install). Download a notebook from its chapter, open it in a Jupyter-compatible editor and select the checkout's `.venv` Python kernel. Save the last notebook inside the checkout so it can find `notebooks/quotes.json`.
+## Pick a question
 
-Each cell tests at least one calculation. The examples include outputs from the documentation build. The dated quotes illustrate a scenario and do not represent live prices.
+| Question | Worked calculation |
+|---|---|
+| What happens when a payment falls on a holiday? | [Roll dates and generate a schedule](recipes/foundations.md) |
+| Does a monthly CLP rate compare directly with an annual UF rate? | [Convert rates and discount deposits](recipes/foundations.md#convert-a-rate-without-changing-value) |
+| Should my curve hit the quotes exactly? | [Interpolate discount factors and fit a smooth model](recipes/foundations.md#recover-discount-factors-from-a-curve) |
+| Why do two Chilean bonds with similar prices settle for different amounts? | [Compare BTP and BTU cash amounts](recipes/bonds.md) |
+| Why does a dirty price of 100.5 produce a PV of 60.3? | [Value an amortizing note](recipes/bonds.md#go-from-clean-price-to-yield-and-back) |
+| How do I calibrate three curves from scratch? | [Build a CLP/USD market](recipes/market.md) |
+| How do I check a swap, forward, NDF or option price? | [Reprice trades and shock a curve](recipes/market.md#reprice-a-swap-and-shock-the-curve) |
+| How many pesos can I lock in for future dollars? | [Reproduce the home page](recipes/hedging.md#how-much-clp-can-you-lock-in) |
+| What yield would a USD bond pay after hedging it into CLP? | [Hedge each payment and recover the z-spread](recipes/hedging.md#hedge-the-payments-of-a-five-year-bullet) |
+| Why can a floating note have a small DV01 and significant margin risk? | [Separate projection, discount and spread risk](recipes/hedging.md#invert-a-floating-rate-discount-margin) |
 
-## Find a calculation
+## Run a notebook
+
+Follow the [installation steps](start.md#install). Download the notebook at the top of any chapter and select the checkout's `.venv` Python kernel in a Jupyter-compatible editor. Run the cells in order. The USD hedge notebook reads the repository's dated quote snapshot, so save it inside the checkout.
 
 ```{toctree}
+:hidden:
 :maxdepth: 2
 
+start
 recipes/foundations
 recipes/bonds
 recipes/market

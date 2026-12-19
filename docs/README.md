@@ -33,7 +33,7 @@ No GitHub account or tag is needed for the local build.
   home chart depend on `notebooks/quotes.json`. If the snapshot changes,
   independently check the quoted levels, numerical tolerances and accompanying text.
 - Edit API selection in `api/*.rst` and maintain docstrings in `src/`.
-  The changelog is included from the repository root.
+  Maintain release notes separately in the repository's `CHANGELOG.md`.
 - Use the full commands above before publishing. The clean build executes
   all examples, treats Sphinx warnings as errors and exports the executed
   notebooks into the HTML artifact. The checker verifies local files, links,

@@ -8,13 +8,15 @@ kernelspec:
 
 # Dates, rates and curves
 
-Start with a holiday calendar and end with a calibrated zero curve. This notebook uses only the installed package.
+A desk needs to agree on a payment date, compare three deposit quotes and estimate a rate between quoted maturities. The examples below separate the three decisions that drive the answer — the schedule, the rate convention and the curve shape.
 
 Run the cells in order. <a class="ft-download" download href="../_static/notebooks/foundations.ipynb">Download notebook ↓</a>
 
-## 01 · Roll a Chilean payment date
+## Roll a Chilean payment date
 
-Move one business day from September 17 and generate a semiannual schedule. The joint calendar closes whenever either country observes a holiday.
+A Chilean trade made on 17 September 2024 settles one business day later. Adding one calendar day would put delivery on a holiday. Use a local calendar for a peso payment and a joint calendar for a payment requiring both Chile and the US to be open.
+
+For a coupon schedule, apply the tenor first and then roll each boundary. Modified Following moves a closed date forward unless that crosses a month boundary, in which case it moves backward.
 
 ```{code-cell} python
 from datetime import date, timedelta
@@ -38,9 +40,11 @@ print(next_day, [d.isoformat() for d in schedule])
 
 Five boundaries define four periods. The first boundary is the start of accrual.
 
-## 02 · Convert a rate without changing value
+## Convert a rate without changing value
 
-Convert a simple USD quote to a continuous rate for one specific period. A different maturity generally gives a different equivalent rate.
+A dealer quotes 5% simple Act/360. Your reporting system stores continuous Act/365 rates. For a 180-day deposit, preserve the payment due at maturity. Merely relabeling 5% changes today's value.
+
+`Rate` takes a convention first and a decimal second. `convert_to` returns a new rate for the given pair of dates. See the [preset conventions](../methodology.md#rate-conventions).
 
 ```{code-cell} python
 from fintoolsom.rates import CONTINUOUS, USD_DEPOSIT, Rate
@@ -56,9 +60,11 @@ print(f"Simple {r.rate:.5%}   Continuous {rc.rate:.5%}   DF {df:.8f}")
 
 The accrued factor is 1.025 under both conventions. Only the annualized quote changes.
 
-## 03 · Compare CLP, UF and USD deposits
+## Compare CLP, UF and USD deposits
 
-Set the same payment in each unit of account. Rates are decimals. The CLP quote is monthly, while the UF and USD quotes are annual.
+Suppose each deposit matures at 100,000 in its own units. `Deposit` takes this final payment, so its value today is the amount to invest. The 0.4% CLP quote covers a 30-day month. Over 180 days it earns six times 0.4% under simple interest. The UF and USD quotes use 360 days instead.
+
+Pass a decimal to let the deposit choose its market convention. Check that a higher quoted rate reduces today's cost of each fixed payment.
 
 ```{code-cell} python
 from fintoolsom.fixedIncome import Deposit
@@ -74,9 +80,11 @@ for ccy, rate, base in [("CLP", 0.004, 30), ("UF", 0.02, 360), ("USD", 0.05, 360
 
 A one-basis-point change in a monthly quote has a different meaning from a one-basis-point change in an annual quote. Each result is in its own currency.
 
-## 04 · Recover discount factors from a curve
+## Recover discount factors from a curve
 
-Fit a piecewise-constant forward curve to six discount factors. Check each input and compute the forward between two future dates.
+You have six discount factors but need a rate for borrowing from year one to year two. Build a `PillarCurve` with a constant forward rate between adjacent input dates. Every input discount factor should be recovered before you use the curve for a new trade.
+
+The one-year loan must turn one unit at the first date into the ratio of the two discount factors at the second. That ratio gives an independent check on `get_forward_rate`.
 
 ```{code-cell} python
 import numpy as np
@@ -94,9 +102,9 @@ print(f"1Y forward starting in 1Y   {forward.rate:.4%}")
 
 The period is exactly 365 days here. Divide the log ratio by the year fraction for other lengths.
 
-## 05 · Fit Nelson–Siegel–Svensson
+## Fit Nelson–Siegel–Svensson
 
-Fit four coefficients while keeping the two curvature peaks fixed at 1.5 and 10 years. Measure the largest absolute error in basis points.
+A risk report may need a smooth term structure rather than a different forward rate on each interval. Fit the same continuous zero rates with four coefficients for level, slope and two curvatures. Fix the curvature peaks at 1.5 and 10 years to make the fit linear in those coefficients.
 
 ```{code-cell} python
 from fintoolsom.models import NelsonSiegelSvensson
@@ -110,4 +118,6 @@ print(f"Maximum fit error   {abs(residuals).max():.3f} bp")
 print(f"Fitted 5Y zero      {model.get_rate(5.0):.4%}")
 ```
 
-The fit smooths the observed zero rates. Keep the original pillar curve when exact knot repricing is required. See [model calibration](../guide/models.md).
+The largest residual measures the cost of smoothing in basis points. Inspect the errors by tenor when a position is concentrated in one maturity. Use the original pillars when matching every input is essential. The model's hump parameters are times to curvature peaks in years, which may differ from the decay constants used by other implementations.
+
+[Rates API](../api/rates.rst) · [Model API](../api/models.rst)

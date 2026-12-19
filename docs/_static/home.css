@@ -31,7 +31,7 @@ input::placeholder { color: var(--body) }
 .eyebrow::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f3974b; margin-right: 10px }
 h1 { margin: 1.25rem 0 1.4rem; font-size: clamp(3.6rem, 6.1vw, 5.35rem); font-weight: 720; letter-spacing: -.07em; line-height: 1 }
 h1 em { font: italic 1.07em/1 Georgia, serif; letter-spacing: -.065em; color: var(--green) }
-.hero p { max-width: 435px; color: var(--body); font-size: clamp(1.1rem, 1.6vw, 1.28rem); line-height: 1.55 }
+.hero > div p { max-width: 435px; color: var(--body); font-size: clamp(1.1rem, 1.6vw, 1.28rem); line-height: 1.55 }
 .buttons { gap: 12px; margin-top: 2rem; flex-wrap: wrap }
 .buttons a { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 1.3rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card) }
 .buttons .primary { color: white; background: #00634f; border-color: #00634f; gap: 1rem }
@@ -47,14 +47,25 @@ h1 em { font: italic 1.07em/1 Georgia, serif; letter-spacing: -.065em; color: va
 h2,h3 { letter-spacing: -.04em; font-weight: 650; line-height: 1.25 }
 .panel h2 { font-size: 1.4rem }
 .panel time,.panel-note,.tenor { font: .8rem var(--mono); color: #b9d5d1 }
-.panel-note { margin-top: .28rem }
-#plot { display: block; width: 100%; height: 178px; margin: .8rem 0 .55rem; touch-action: pan-y; cursor: crosshair }
+.panel-note { margin-top: .4rem; font-family: inherit; font-size: .92rem; line-height: 1.45 }
+.legend { margin-top: 1rem; font: .75rem var(--mono); color: #c2dad7 }
+.demo { margin: .8rem 0; background: #061f22; padding: .9rem 1.1rem; border-radius: 12px }
+.demo pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.demo code { font: .87rem/1.55 var(--mono); color: #e2f6ef }
+.demo strong,.source { color: #93efc7 }
+.demo b { color: #ffbd7f }
+.answer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem; margin-top: .75rem }
+#amount { font: bold 1.22rem var(--mono) }
+#fx { color: #c5d8db; font: .83rem var(--mono) }
+.source { display: inline-block; font-weight: 600; font-size: .93rem }
+.source:hover { color: white }
+#plot { display: block; width: 100%; height: 146px; margin: .5rem 0 .35rem; touch-action: pan-y; cursor: crosshair }
 #plot text { fill: #bdd4d0; font: 11px var(--mono) }
 .tenor { gap: 14px; min-height: 28px }
 .tenor label { min-width: 7.3em }
 .tenor output { color: white; font-weight: 700 }
 input[type=range] { flex: 1; accent-color: #9debc9; cursor: pointer }
-.quotes { display: grid; grid-template-columns: 1fr 1fr 1.15fr; margin-top: 1rem; padding-top: 1.1rem; border-top: 1px solid #ffffff30 }
+.quotes { display: grid; grid-template-columns: 1fr 1fr 1.15fr; margin-top: .6rem; padding-top: .7rem; border-top: 1px solid #ffffff30 }
 .quotes span { display: block; color: #dcf0ed; font-size: .83rem }
 .quotes span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 7px; border-radius: 50% }
 .quotes div:nth-child(1) { --color: #83efbe }
@@ -72,7 +83,7 @@ input[type=range] { flex: 1; accent-color: #9debc9; cursor: pointer }
 .card h3 { margin: .95rem 0 .6rem; font-size: 1.26rem }
 .card p { font-size: .965rem; color: var(--body) }
 footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2rem; margin-top: 3.75rem; font-size: .88rem; color: var(--body); flex-wrap: wrap }
-footer a:first-child { margin-right: auto; overflow-wrap: anywhere }
+footer span:first-child { margin-right: auto; overflow-wrap: anywhere }
 @media (max-width: 1020px) {
   .cards { grid-template-columns: 1fr 1fr }
   .buttons a { padding-inline: 1rem; font-size: .85rem }
@@ -83,7 +94,7 @@ footer a:first-child { margin-right: auto; overflow-wrap: anywhere }
   .hero { grid-template-columns: 1fr; gap: 2.3rem }
   .bar { padding: 1rem 0; flex-wrap: wrap; gap: 1rem }
   nav { order: 3; width: 100%; justify-content: space-between }
-  .hero p { max-width: 510px }
+  .hero > div p { max-width: 510px }
   h1 { font-size: clamp(3.2rem,12vw,4.8rem) }
 }
 @media (max-width: 560px) {
@@ -99,6 +110,9 @@ footer a:first-child { margin-right: auto; overflow-wrap: anywhere }
   .panel { padding: 1.2rem 1rem; border-radius: 18px }
   .quotes span { font-size: .73rem }
   .quotes output { font-size: 1.08rem }
+  .panel-top { flex-wrap: wrap }
+  .demo { padding: .8rem }
+  .demo code { font-size: .78rem }
   .eyebrow { font-size: .68rem }
   footer { gap: 12px }
 }

@@ -1,32 +1,11 @@
 # fintoolsom
 
-Financial calculations for Chilean and international markets in Python.
+Fixed income in Python for Chilean and international markets.
 
 ```{toctree}
-:caption: Start here
-:maxdepth: 1
+:maxdepth: 2
 
-start
 cookbook
-```
-
-```{toctree}
-:caption: User guide
-:maxdepth: 1
-
-guide/rates
-guide/market
-guide/bonds
-guide/derivatives
-guide/models
-```
-
-```{toctree}
-:caption: Reference
-:maxdepth: 1
-
 methodology
-glossary
 api/index
-changelog
 ```

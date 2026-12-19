@@ -8,13 +8,13 @@ kernelspec:
 
 # Curves, swaps and FX
 
-Build a small synthetic CLP/USD market. Nine quotes determine three curves. Then use the same market to price trades and check their risk.
+A CLP desk needs to value a USD payment collateralized in pesos. Which USD curve should it use? Build a synthetic market from six overnight swaps and three FX forwards, then use it to test a swap, an NDF and a currency option.
 
 Run the cells in order. <a class="ft-download" download href="../_static/notebooks/market.ipynb">Download notebook ↓</a>
 
-## 10 · Build ICP and SOFR curves
+## Build ICP and SOFR curves
 
-Give each index its own history. The ICP input is a published level, while the SOFR input is a rate. The fixed legs below quote simple annual Act/360.
+Set the valuation date and choose ICP as the default collateral index. Enter USD/CLP in pesos per dollar. A published ICP observation is an accumulated **level**, while a SOFR observation is an overnight **rate**. Histories supply realized observations for coupons already in progress.
 
 ```{code-cell} python
 from datetime import date
@@ -42,6 +42,13 @@ m.add_index(OvernightInterestPriceHistory(icp, {date(2026, 11, 5): 100, t: 100.0
 m.add_index(OvernightRateHistory(sofr, {t: Rate(SOFR_CONVENTION, 0.0365)}))
 m.add_fx_rate(t, FX_Rate(pair, 945))
 
+assert m.t == t
+print("Valuation date", m.t)
+```
+
+Each quote below receives a fixed simple Act/360 rate and pays the overnight index. A rate convention describes the quote. An index identifies the observations to project. Use semiannual payments for the CLP swaps and annual payments for the USD swaps, with explicit SOFR collateral for the latter.
+
+```{code-cell} python
 def ois(years, level, ccy, adj, index, frequency, csa):
     spec = (ccy, frequency, adj)
     rc = ICP_CONVENTION if index == icp else SOFR_CONVENTION
@@ -63,7 +70,17 @@ print("OIS quotes", len(local), "CLP and", len(foreign), "USD")
 
 The six swaps define two index curves. Add FX quotes before calling the builder so the USD discount curve is available for cross-currency trades.
 
-## 11 · Infer USD discounting under ICP
+## Infer USD discounting under ICP
+
+In this CLP/USD market, ICP is the market's risk-free index. The three keys in `market.curves` represent three economic roles.
+
+| Key | What it determines | How to retrieve it |
+|---|---|---|
+| ICP index | ICP projection and CLP discounting under ICP | `get_index_curve(icp)` |
+| SOFR index | SOFR projection and USD discounting under SOFR | `get_index_curve(sofr)` |
+| USD currency | USD discounting under ICP | `get_discount_curve(usd)` |
+
+For an explicit collateral index, request `get_df` or `get_dfs` with `collateral=`. The market adjusts the currency factor by the ratio of the collateral index factor to the funding factor in the collateral currency. Changing collateral can affect PV without changing the contract.
 
 Supply forward **points** in CLP per USD. Check the three curve keys and the distinction between overnight projection and currency funding.
 
@@ -84,11 +101,13 @@ print(f"USD under ICP  {funding.get_df(pay):.8f}")
 print(f"USD under SOFR {projection.get_df(pay):.8f}")
 ```
 
-Changing collateral changes the discount factors. The index used to project a SOFR coupon stays SOFR.
+Under SOFR collateral the USD factor equals the SOFR projection factor. Under ICP the currency curve also reflects the FX inputs. This is why using SOFR to discount every USD payment can misprice a cross-currency trade.
 
-## 12 · Reprice a swap and shock the curve
+If calibration looks wrong, check the units of forward points, collateral, spot lag and payment calendars first. The [larger market](hedging.md) illustrates what happens when several quotes compete for the same curve pillar.
 
-Pick the two-year receive-fixed CLP swap. Assess its fixed leg under a one-basis-point shift and keep the original market intact.
+## Reprice a swap and shock the curve
+
+A newly calibrated two-year CLP swap should have zero value at the input fixed rate. Recreate the trade and check this before measuring risk. For the fixed receiver, a rise in ICP zero rates lowers the value of the promised payments. Replace one curve in a separate market to verify the sign and magnitude.
 
 ```{code-cell} python
 from dataclasses import replace
@@ -109,7 +128,7 @@ print(f"Repriced change  {bump:,.3f} CLP")
 
 This is the fixed leg in isolation. Reprice both legs for the net exposure because a curve can also change projected floating payments.
 
-## 13 · Set a fair FX strike and price an NDF
+## Set a fair FX strike and price an NDF
 
 For a buy-USD trade, set the strike to the projected fixing. Compare that with buying at one peso below the fair rate and settling a day after fixing.
 
@@ -126,11 +145,11 @@ assert isclose(value, 100_000 * m.get_df(clp, cash_date))
 print(f"Forward {fair:.4f} CLP per USD   NDF PV {value:,.2f} CLP")
 ```
 
-The fixing determines the amount. The payment date determines its discount factor.
+The favorable strike contributes one CLP for each of the 100,000 dollars. The amount is fixed on 6 May but paid on 7 May. Discounting to the fixing date would overstate the proceeds here. Once the fixing is observed, use the historical value for the cash settlement.
 
-## 14 · Verify FX option parity
+## Verify FX option parity
 
-Use a flat 12% volatility input for one strike. The low-level pricer accepts immediate delivery FX and the quote-currency curve first.
+A long call and a short put with the same strike and expiry replicate a forward. Test this identity with 12% annual volatility and the same pair on both sides. For USD/CLP the domestic curve is CLP, and the foreign curve is USD under ICP. Pass the domestic curve first to `get_option_mtm`.
 
 ```{code-cell} python
 from fintoolsom.derivatives import Call, Put

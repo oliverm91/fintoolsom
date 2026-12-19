@@ -8,13 +8,15 @@ kernelspec:
 
 # From coupon to settlement
 
-Check debt instruments using contractual amounts. First apply Chilean rounding rules and then examine the effect of amortization on international prices.
+A Chilean price, an international clean price and a present value can each be quoted per 100 of a different quantity. Here you will reconcile all three with the cash amount, verify interest rate risk and use a bond as a curve input.
 
 Run the cells in order. <a class="ft-download" download href="../_static/notebooks/bonds.ipynb">Download notebook ↓</a>
 
-## 06 · Settle a BTP and a BTU
+## Settle a BTP and a BTU
 
-Construct two Chilean government bonds on a base of 100. Each repays principal in September 2030. The UF level below is a sample conversion input for the settlement date.
+Start with the [BTP from the first valuation](../start.md). Now compare it with a BTU of the same maturity. The BTP is denominated in pesos and the BTU in UF. Both settle in CLP. Use a sample settlement conversion of CLP 40,804 per UF.
+
+Each coupon records principal repaid, interest and opening principal per 100. Only the last coupon returns principal. The quoted price is a percentage of the par value computed using each issue's TERA.
 
 ```{code-cell} python
 from datetime import date
@@ -47,11 +49,13 @@ for bond, y, fx, expected in [
     print(f"{bond.currency.upper()}  Par {par:.6f}  Price {price:.4f}  CLP {cash:,.0f}")
 ```
 
-The BTU principal is in UF. Pass the CLP value of one UF exactly once when converting the settlement amount.
+Both quotes round to 98.4054. The different par values, position sizes and UF conversion explain the different peso amounts. Passing a notional already converted into CLP and then applying the UF level would convert the BTU twice.
 
-## 07 · Go from clean price to yield and back
+## Go from clean price to yield and back
 
-The first coupon repays 40% of the original principal. Settle halfway through the second coupon period and solve from a clean price of 99.
+A dealer quotes 99 clean on a USD 1 million note. Its first coupon already repaid USD 400,000. Halfway through the second period, accrued interest is half of 1.8 per 60 remaining, or 1.5 per 100 outstanding.
+
+Choose `InternationalBond` for clean and dirty price conventions. Pass one known quote to `valuate`. The returned object carries the other measures, so you can feed its yield back into a second valuation.
 
 ```{code-cell} python
 from fintoolsom.fixedIncome import InternationalBond
@@ -73,11 +77,11 @@ print(f"Accrued {v.accrued_interest:.2f}   Yield {v.irr.rate:.5%}")
 print(f"Dirty {v.dirty_price:.2f}   USD {v.amount:,.2f}")
 ```
 
-The dirty price is per 100 outstanding. The cash amount uses only the USD 600,000 still outstanding.
+The dirty price of 100.5 applies to USD 600,000 outstanding. The present value of 60.3 applies to USD 1 million original face. Both calculations give **USD 603,000**. You can also start from `dirty_price`, `present_value` or `amount`. An input `irr` must use the bond's yield convention.
 
-## 08 · Check duration, DV01 and convexity
+## Check duration, DV01 and convexity
 
-Hold payments fixed and shift the quoted yield by one basis point in either direction. Compare the central difference in cash to the analytical derivative.
+Switch to a five-year bullet at par so the principal stays constant. A portfolio manager needs the approximate dollar loss for a one-basis-point yield increase. Duration describes the timing of payments, DV01 gives a signed cash change and convexity measures how the slope changes. Check the last two against prices one basis point above and below the base yield.
 
 ```{code-cell} python
 from fintoolsom.rates import US_BOND_YIELD
@@ -99,9 +103,9 @@ print(f"Convexity {convexity:.3f}")
 
 The signed DV01 is negative for these long, positive cash flows. Duration uses Act/365 by default, while the derivatives follow the yield convention.
 
-## 09 · Bootstrap a bond and a deposit
+## Bootstrap a bond and a deposit
 
-Use the same bullet bond as the long instrument and a six-month deposit as the short instrument. Check the resulting curve against both target present values.
+Suppose the only instruments available are a six-month deposit and the five-year bullet. Each yield sets a target price under its own convention. Bootstrap one curve from these prices, then independently discount both instruments. Matching the input prices is a better test than comparing the bond yield with its maturity zero rate, since the bond pays several coupons before maturity.
 
 ```{code-cell} python
 from fintoolsom.curve_builder import build_curve_from_instruments
