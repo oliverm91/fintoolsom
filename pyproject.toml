@@ -28,8 +28,10 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "numpy",
-    "scipy",
+    "numpy; python_version < '3.15'",
+    "numpy>=2.5.0; python_version >= '3.15'",
+    "scipy; python_version < '3.15'",
+    "scipy>=1.18.1; python_version >= '3.15'",
     "holidays>=0.88",
     "python-dateutil",
 ]
