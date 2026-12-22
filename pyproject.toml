@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "fintoolsom"
 dynamic = ["version"]
-description = "Personal library for finantial calculations"
+description = "Personal library for financial calculations"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
@@ -13,7 +13,7 @@ authors = [
 ]
 keywords = ["fixed income", "dates", "rates", "curves"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3.11",
