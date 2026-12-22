@@ -22,7 +22,7 @@ jobs:
         run: uv sync --group dev
 
       - name: Run tests
-        run: uv run pytest -n 2
+        run: uv run pytest
 
       - name: Build
         run: uv build
