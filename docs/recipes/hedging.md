@@ -116,7 +116,12 @@ The basis is on the USD payment leg. A rough estimate for the USD-to-CLP yield i
 A single forward locks in one payment. To compare a USD bond with a CLP investment you need a forward for every interest payment and the final principal. Build ten semiannual payments of 2.5 per 100. Only the last returns principal. Start with a USD yield of 5%.
 
 ```{code-cell} python
-from fintoolsom.fixedIncome import Coupon, Coupons, InternationalBond
+from fintoolsom.fixedIncome import (
+    Coupon,
+    Coupons,
+    InternationalBond,
+    SwappedYieldMethod,
+)
 from fintoolsom.rates import CL_BOND_YIELD, US_BOND_YIELD, USD_CORPORATE, Rate
 
 dates = [t + relativedelta(months=6*i) for i in range(11)]
@@ -130,18 +135,20 @@ assert len(bond.coupons) == 10
 print(f"Final payment per 100    {bond.coupons[-1].flow:.2f}")
 ```
 
-`get_swapped_yield` converts the purchase at cash FX and the remaining payments at their delivery forwards. Its result is a `Rate`. Keep the original semiannual convention to isolate the currency effect. Request an annual Act/365 quote separately for comparison with a Chilean bond.
+`get_swapped_yield` translates a fixed-rate bond's yield into another currency on `market.t`. Its result is a `Rate`. Use `SwappedYieldMethod.FX_FORWARD` to convert the purchase at cash FX and each remaining payment at its delivery forward (the default `SwappedYieldMethod.PAR_COUPON_SWAP` instead prices a fixed-fixed cross-currency swap at MTM = 0 after shifting coupons to clean price 100). Keep the original semiannual convention to isolate the currency effect. Request an annual Act/365 quote separately for comparison with a Chilean bond.
 
 ```{code-cell} python
-hedged = bond.get_swapped_yield(m, clp, irr)
-annual = bond.get_swapped_yield(m, clp, irr, yield_convention=CL_BOND_YIELD)
+hedged = bond.get_swapped_yield(m, irr, clp, method=SwappedYieldMethod.FX_FORWARD)
+annual = bond.get_swapped_yield(
+    m, irr, clp, CL_BOND_YIELD, SwappedYieldMethod.FX_FORWARD
+)
 assert isclose(hedged.rate, 0.05939437549, abs_tol=1e-9)
 assert isclose(annual.rate, 0.06023904333, abs_tol=1e-9)
 print(f"USD {irr.rate:.5%}   CLP {hedged.rate:.5%}   CLP annual {annual.rate:.5%}")
 print(f"Pickup {(hedged.rate-irr.rate)*10_000:.2f} bp")
 ```
 
-The pickup is **93.94 bp**. The five-year par swap shortcut gives 495 − 396.12 − 9.5 = 89.38 bp because it ignores the timing of individual payments. The two CLP yields describe the same converted amounts. For forward settlement, pass `settlement_date` to convert the purchase at that date's forward.
+The pickup is **93.94 bp**. The five-year par swap shortcut gives 495 − 396.12 − 9.5 = 89.38 bp because it ignores the timing of individual payments. The two CLP yields describe the same converted amounts.
 
 ## Recover the same z-spread in CLP
 

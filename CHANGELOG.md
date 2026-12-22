@@ -1,3 +1,16 @@
+## v4.0.0 (2026-12-22)
+
+### Breaking changes
+
+- `Bond.get_swapped_yield` signature changed to `(market, irr, target_currency, yield_convention=None, method=SwappedYieldMethod.PAR_COUPON_SWAP)`.
+- Removed the `settlement_date` parameter from `Bond.get_swapped_yield`; conversion always settles on `market.t`.
+- `Bond.get_swapped_yield` now only supports fixed-rate bonds (`CLBond` or `InternationalBond` without floating coupons) and requires `target_currency` to differ from the bond's currency.
+- Default methodology changed to `SwappedYieldMethod.PAR_COUPON_SWAP`. Pass `method=SwappedYieldMethod.FX_FORWARD` to keep the previous FX-forward strip behavior.
+
+### Added
+
+- Added `SwappedYieldMethod` (`PAR_COUPON_SWAP`, `PAR_ASSET_SWAP`, `FX_FORWARD`), exported from `fintoolsom.fixedIncome`, supporting fixed-fixed cross-currency swap yield conversions alongside FX-forward cash-flow hedging.
+
 ## v3.0.0 (2026-12-19)
 
 ### Breaking changes

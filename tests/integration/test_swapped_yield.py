@@ -7,7 +7,11 @@ import pytest
 
 from fintoolsom.cashflows import OvernightLeg
 from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
-from fintoolsom.fixedIncome import BondYieldConvention, InternationalBond
+from fintoolsom.fixedIncome import (
+    BondYieldConvention,
+    InternationalBond,
+    SwappedYieldMethod,
+)
 from fintoolsom.market import (
     CrossCurrencyFloatFloatQuote,
     Currency,
@@ -72,7 +76,9 @@ def test_five_year_usd_bullet_swapped_to_clp(snapshot_curves):
     market, gap = snapshot_curves
     bond = InternationalBond(bullet_coupons(market.t, 10, 2.5), "usd", 1_000_000)
     irr = Rate(US_BOND_YIELD, 0.05)
-    clp = bond.get_swapped_yield(market, Currency.CLP, irr)
+    clp = bond.get_swapped_yield(
+        market, irr, Currency.CLP, method=SwappedYieldMethod.FX_FORWARD
+    )
     assert clp.rate_convention == US_BOND_YIELD
     assert gap * 1e4 == pytest.approx(89.38)
     assert abs(clp.rate - irr.rate - gap) < 10e-4
@@ -87,21 +93,28 @@ def test_five_year_usd_bullet_swapped_to_clp(snapshot_curves):
     )
     assert abs(pv - paid) < 1e-8
     annual = bond.get_swapped_yield(
-        market, Currency.CLP, irr, yield_convention=CL_BOND_YIELD
+        market,
+        irr,
+        Currency.CLP,
+        CL_BOND_YIELD,
+        SwappedYieldMethod.FX_FORWARD,
     )
     assert annual.rate == pytest.approx(0.06023904333, abs=1e-9)
+    # Default method is PAR_COUPON_SWAP.
+    pcs = bond.get_swapped_yield(market, irr, Currency.CLP)
+    assert abs(pcs.rate - irr.rate - gap) < 10e-4
 
 
 def test_chilean_bond_hedged_into_usd(snapshot_curves):
     market, gap = snapshot_curves
     bond = bullet_clbond(market.t, 10, 3)
     irr = Rate(CL_BOND_YIELD, 0.06)
-    usd = bond.get_swapped_yield(market, Currency.USD, irr)
+    usd = bond.get_swapped_yield(market, irr, Currency.USD)
     assert abs(usd.rate - irr.rate + gap) < 10e-4
 
 
-def test_five_year_sofr_floater_swapped_to_clp(snapshot_curves):
-    market, gap = snapshot_curves
+def test_five_year_sofr_floater_raises(snapshot_curves):
+    market, _ = snapshot_curves
     adj = ModifiedFollowingConvention("US")
     leg = OvernightLeg.from_term(
         100,
@@ -119,6 +132,5 @@ def test_five_year_sofr_floater_swapped_to_clp(snapshot_curves):
         yield_convention=BondYieldConvention(US_BOND_YIELD, frequency=4),
     )
     irr = bond.valuate(market.t, market=market, clean_price=100).irr
-    clp = bond.get_swapped_yield(market, Currency.CLP, irr)
-    assert abs(clp.rate - irr.rate - gap) < 10e-4
-    assert bond.flows_amount is None
+    with pytest.raises(ValueError, match="fixed-rate"):
+        bond.get_swapped_yield(market, irr, Currency.CLP)

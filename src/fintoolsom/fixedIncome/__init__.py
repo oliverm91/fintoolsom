@@ -1,5 +1,5 @@
 from ..cashflows import FixedCoupon, OvernightCoupon, TermRateCoupon
-from .Bonds import Bond
+from .Bonds import Bond, SwappedYieldMethod
 from .Coupons import Coupon, Coupons
 from .CLBonds import CLBond
 from .InternationalBonds import BondValuation, InternationalBond

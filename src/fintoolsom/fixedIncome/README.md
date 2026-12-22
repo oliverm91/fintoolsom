@@ -41,19 +41,26 @@ The existing `bond.coupons.coupons` list is still available.
 
 ## FX-hedged yield
 
-`bond.get_swapped_yield(market, target_currency, irr, *, yield_convention=None,
-settlement_date=None)` returns a `Rate`. Both bond classes use the same
-calculation. The purchase amount is the unrounded dirty PV at the supplied
-yield, converted at cash FX on `market.t` or the settlement forward for
-later settlement. Each remaining payment is converted at its own delivery
-forward. The new yield equates the PV of these payments to the purchase
-amount. UF conversions use CLP as the settlement currency.
+`bond.get_swapped_yield(market, irr, target_currency, yield_convention=None,
+method=SwappedYieldMethod.PAR_COUPON_SWAP)` returns a `Rate` for fixed-rate
+bonds (`CLBond` or fixed-rate `InternationalBond`) converted into a different
+currency as of `market.t`. Three methodologies are available via
+`SwappedYieldMethod`:
 
-By default settlement is `market.t` and the new rate keeps the input yield
-convention. For a floating bond the result is conditional on projected
-amounts at the market date. Contractual payments on settlement are excluded.
-A `CLBond` quoted on an ICMA basis uses nominal dates rolled back from
-maturity with the compounding frequency (semiannual for `US_BOND_YIELD`).
+- `PAR_COUPON_SWAP` (default): shifts every coupon rate equally so the bond
+  trades at clean price 100 at `irr`, then solves for the target leg's fixed
+  rate on a fixed-fixed cross-currency swap at `MTM = 0`.
+- `PAR_ASSET_SWAP`: enters a fixed-fixed cross-currency swap with the bond's
+  actual cash flows on the source leg and solves for the target leg's fixed
+  rate so the swap MTM equals `(par - pv_mkt) * fx_cash`.
+- `FX_FORWARD`: no swap; converts the dirty purchase PV at cash FX and each
+  remaining payment at its delivery FX forward, then solves for the flat IRR.
+  UF conversions use CLP as the settlement currency.
+
+By default the returned rate keeps the input yield convention. Contractual
+payments on `market.t` are excluded. A `CLBond` quoted on an ICMA basis uses
+nominal dates rolled back from maturity with the compounding frequency
+(semiannual for `US_BOND_YIELD`).
 
 After running `market_checks/main.py`, the following example prices a five-year
 USD bullet with a 5% annual coupon paid semiannually.
@@ -61,7 +68,12 @@ USD bullet with a 5% annual coupon paid semiannually.
 ```python
 from dateutil.relativedelta import relativedelta
 
-from fintoolsom.fixedIncome import Coupon, Coupons, InternationalBond
+from fintoolsom.fixedIncome import (
+    Coupon,
+    Coupons,
+    InternationalBond,
+    SwappedYieldMethod,
+)
 from fintoolsom.market import Currency
 from fintoolsom.rates import Rate, USD_CORPORATE, US_BOND_YIELD, CL_BOND_YIELD
 
@@ -72,9 +84,9 @@ table = Coupons([
 ])
 bond = InternationalBond(table, "usd", 1_000_000)
 irr = Rate(US_BOND_YIELD, 0.05)
-clp = bond.get_swapped_yield(market, Currency.CLP, irr)
+clp = bond.get_swapped_yield(market, irr, Currency.CLP, method=SwappedYieldMethod.FX_FORWARD)
 annual = bond.get_swapped_yield(
-    market, Currency.CLP, irr, yield_convention=CL_BOND_YIELD
+    market, irr, Currency.CLP, CL_BOND_YIELD, SwappedYieldMethod.FX_FORWARD
 )
 ```
 

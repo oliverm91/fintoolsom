@@ -32,6 +32,6 @@ The first period starts at settlement. A zero margin recovers $D(t_j)/D(t_0)$. E
 
 ## Currency-hedged yield
 
-`get_swapped_yield` converts the purchase at cash FX for settlement today or at the settlement forward for a future purchase. It converts each remaining payment with its own delivery forward. The method solves the yield on those unrounded amounts, using the original yield convention unless you request another. For a floating bond the answer is conditional on the projection at the market date.
+`get_swapped_yield` converts a fixed-rate bond's yield into a different currency on `market.t` without price or cash rounding, using the input yield convention unless you request another. Select the methodology with `SwappedYieldMethod`: `PAR_COUPON_SWAP` (default) shifts every coupon equally so the bond trades at clean price 100 at `irr` and solves for the target leg's fixed rate on a zero-MTM fixed-fixed cross-currency swap; `PAR_ASSET_SWAP` keeps the bond's actual cash flows and solves for the fixed target leg rate such that the swap MTM offsets `par - pv_mkt`; `FX_FORWARD` hedges each remaining cash flow with its delivery FX forward (no swap) and solves for the flat IRR on those converted flows.
 
 [Hedge a USD bond](../recipes/hedging.md#hedge-the-payments-of-a-five-year-bullet) · [Separate projection and discount risk](../recipes/hedging.md#separate-the-two-curve-risks)

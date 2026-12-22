@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import replace
 from datetime import date
+from enum import Enum
 from typing import Self
 
 import numpy as np
@@ -18,10 +19,130 @@ from .Coupons import Coupon, Coupons, uniform
 from .yield_convention import BondYieldConvention
 
 
+class SwappedYieldMethod(Enum):
+    """Methodology used by :meth:`Bond.get_swapped_yield`.
+
+    Converts a fixed-rate bond's yield into a different ``target_currency`` as
+    of ``market.t`` either by hedging each cash flow with FX forwards
+    (``FX_FORWARD``) or by pairing the bond with a fixed-fixed cross-currency
+    swap (``PAR_ASSET_SWAP``, ``PAR_COUPON_SWAP``).
+
+    Attributes
+    ----------
+    FX_FORWARD : str
+        No swap: hedges the bond cash flow by cash flow with individual FX
+        forwards. The bond's dirty purchase price at ``irr`` is converted at
+        cash FX, and each remaining cash flow is converted at its delivery FX
+        forward. Solves numerically for the flat IRR in ``target_currency``
+        that discounts those converted flows back to the converted purchase
+        price.
+    PAR_ASSET_SWAP : str
+        Enters a fixed-fixed cross-currency swap with the same payment dates
+        and amortization profile scaled by cash FX. The bond's actual remaining
+        cash flows enter the source leg unchanged, while the target leg pays a
+        fixed rate plus scaled amortization. Solves for the target leg's fixed
+        rate so that the swap MTM equals ``(par - pv_mkt) * fx_cash``,
+        offsetting the upfront difference between par and the bond's dirty
+        market price.
+    PAR_COUPON_SWAP : str
+        First shifts every coupon rate of the bond equally in the source
+        currency so that, at ``irr``, the adjusted bond trades at par (clean
+        price 100). Then enters a fixed-fixed cross-currency swap where those
+        par-adjusted flows enter the source leg and the target leg mirrors the
+        payment dates and amortization profile scaled by cash FX. Solves for
+        the target leg's fixed rate such that the swap has ``MTM = 0``.
+    """
+
+    FX_FORWARD = "fx_forward"
+    PAR_ASSET_SWAP = "par_asset_swap"
+    PAR_COUPON_SWAP = "par_coupon_swap"
+
+
 def _delivery_pairs(source: Currency, target: Currency) -> tuple[CurrencyPair, ...]:
     """Route units of account through their settlement currency, e.g. UF via CLP."""
     path = (source, source.settlement_currency, target.settlement_currency, target)
     return tuple(CurrencyPair(a, b) for a, b in zip(path, path[1:]) if a != b)
+
+
+def _convention_context(
+    bond: "Bond",
+    coupon: Coupon,
+    convention: RateConvention,
+) -> dates.AccrualContext | None:
+    context = getattr(coupon, "context", None) or getattr(bond, "yield_context", None)
+    if context is None and isinstance(
+        convention.time_fraction, (dates.ActualActualICMA, dates.Actual365L)
+    ):
+        context = BondYieldConvention.from_rate_convention(convention).get_context(
+            bond.start_date, bond.get_maturity_date()
+        )
+    return context
+
+
+def _coupon_time_fraction(
+    bond: "Bond",
+    coupon: Coupon,
+    start: date,
+    end: date,
+    convention: RateConvention,
+) -> float:
+    context = _convention_context(bond, coupon, convention)
+    return float(convention.get_time_fraction(start, end, context=context))
+
+
+def _solve_fixed_leg_rate(
+    res: np.ndarray,
+    amort: np.ndarray,
+    alpha: np.ndarray,
+    dfs: np.ndarray,
+    target_pv: float,
+    convention: RateConvention,
+) -> Rate:
+    """Solve for the fixed rate `r` in `convention` matching `target_pv`."""
+    pv_amort = float((amort * dfs).sum())
+    annuity = float((res * alpha * dfs).sum())
+    if annuity <= 0:
+        raise ValueError("Target leg annuity must be positive.")
+
+    rule = convention.compounding
+    linear_rate = (target_pv - pv_amort) / annuity
+    if isinstance(rule, rates.Linear):
+        return Rate(convention, float(linear_rate))
+
+    def objective(r: float) -> float:
+        wf = rule.get_wf_from_rate(r, alpha)
+        return pv_amort + float((res * (wf - 1.0) * dfs).sum()) - target_pv
+
+    lower = -rule.frequency if isinstance(rule, rates.Compounded) else -np.inf
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            r = newton(objective, x0=linear_rate, tol=1e-12, maxiter=100)
+            if (
+                r > lower
+                and np.isfinite(r)
+                and abs(objective(r)) <= 1e-10 * max(abs(target_pv), 1.0)
+            ):
+                return Rate(convention, float(r))
+    except (ValueError, RuntimeError, FloatingPointError):
+        pass
+
+    sign = np.sign(objective(0.0))
+    if not sign:
+        return Rate(convention, 0.0)
+    trial = -0.05 * sign
+    with np.errstate(over="ignore", under="ignore", divide="ignore"):
+        for _ in range(100):
+            if trial <= lower:
+                trial = np.nextafter(lower, 0.0)
+            if sign * objective(trial) <= 0:
+                return Rate(
+                    convention,
+                    brentq(objective, min(0.0, trial), max(0.0, trial), xtol=1e-14),
+                )
+            if trial == np.nextafter(lower, 0.0):
+                break
+            trial *= 2
+    raise ValueError("Could not bracket a fixed swap rate for the supplied value.")
 
 
 class Bond(ABC):
@@ -345,18 +466,77 @@ class Bond(ABC):
     def get_swapped_yield(
         self,
         market: Market,
-        target_currency: Currency,
         irr: Rate,
-        *,
+        target_currency: Currency,
         yield_convention: RateConvention | None = None,
-        settlement_date: date | None = None,
+        method: SwappedYieldMethod = SwappedYieldMethod.PAR_COUPON_SWAP,
     ) -> Rate:
-        """Yield on the purchase and remaining payments converted at their delivery FX.
+        """Convert a fixed-rate bond's yield into another currency as of ``market.t``.
 
-        The purchase settles at cash FX today or at the settlement forward.
-        Future floating amounts are projected once at market.t. The resulting
-        yield is conditional on this projection. No price or cash rounding.
+        Only fixed-rate bonds (``CLBond`` or ``InternationalBond`` without
+        floating coupons) are supported, and ``target_currency`` must differ
+        from the bond's currency. The purchase or swap settles today
+        (``market.t``), with no price or cash rounding.
+
+        Parameters
+        ----------
+        market : Market
+            Market providing the FX rates and discount curves required by
+            ``method``.
+        irr : Rate
+            Bond yield to maturity in the source currency on ``market.t``.
+        target_currency : Currency
+            Currency in which the returned rate is expressed. Must differ from
+            the bond's currency.
+        yield_convention : RateConvention, optional
+            Convention of the returned ``Rate``. Defaults to
+            ``irr.rate_convention``.
+        method : SwappedYieldMethod, default SwappedYieldMethod.PAR_COUPON_SWAP
+            Conversion methodology:
+
+            - ``SwappedYieldMethod.FX_FORWARD``: no swap; hedges the bond cash
+              flow by cash flow with individual FX forwards. Converts the
+              bond's dirty price at ``irr`` using cash FX and each remaining
+              cash flow using its delivery FX forward, then solves numerically
+              for the flat IRR in ``target_currency`` that discounts those
+              converted flows back to the converted purchase price.
+            - ``SwappedYieldMethod.PAR_ASSET_SWAP``: enters a fixed-fixed
+              cross-currency swap mirroring the bond's payment dates and
+              amortization profile scaled by cash FX. The bond's actual
+              remaining cash flows enter the source leg unchanged, and the
+              target leg pays a fixed rate plus scaled amortization; solves for
+              the target leg's fixed rate so that the swap MTM equals
+              ``(par - pv_mkt) * fx_cash`` (where ``par`` is residual plus
+              accrued interest), offsetting the upfront difference from par.
+            - ``SwappedYieldMethod.PAR_COUPON_SWAP``: first shifts every coupon
+              rate of the bond equally in the source currency so that, at
+              ``irr``, the adjusted bond trades at par (clean price 100). Then
+              enters a fixed-fixed cross-currency swap with those par-adjusted
+              flows on the source leg and the same payment dates and
+              amortization profile scaled by cash FX on the target leg; solves
+              for the target leg's fixed rate such that the swap has
+              ``MTM = 0``.
+
+        Returns
+        -------
+        Rate
+            Equivalent yield (``FX_FORWARD``) or fixed cross-currency swap leg
+            rate (``PAR_ASSET_SWAP``, ``PAR_COUPON_SWAP``) in
+            ``target_currency`` under ``yield_convention`` (or
+            ``irr.rate_convention`` if omitted).
+
+        Raises
+        ------
+        TypeError
+            If ``target_currency``, ``yield_convention`` or ``method`` has an
+            invalid type.
+        ValueError
+            If the bond has floating coupons, ``target_currency`` equals the
+            bond's currency, ``irr`` is not a finite ``Rate``, or ``market.t``
+            is outside the bond's life.
         """
+        if any(idx is not None for idx in self.indexes):
+            raise ValueError("get_swapped_yield only supports fixed-rate bonds.")
         if not isinstance(target_currency, Currency):
             raise TypeError("target_currency must be a Currency.")
         if not isinstance(irr, Rate) or not np.isfinite(irr.rate):
@@ -365,37 +545,97 @@ class Bond(ABC):
             yield_convention, RateConvention
         ):
             raise TypeError("yield_convention must be a RateConvention.")
-        settlement = market.t if settlement_date is None else settlement_date
-        if settlement < market.t:
-            raise ValueError("Settlement precedes the market date.")
+        if not isinstance(method, SwappedYieldMethod):
+            raise TypeError("method must be a SwappedYieldMethod.")
+        settlement = market.t
         if not self.start_date <= settlement < self.get_maturity_date():
             raise ValueError(
-                "Settlement must be on or after issue and before maturity."
+                "Market date must be on or after issue and before maturity."
             )
 
-        bond = self.project(settlement, market)
-        convention = yield_convention or irr.rate_convention
         source = (
             Currency.CLF
             if self.currency == "uf"
             else Currency(CurrencyName(self.currency.upper()))
         )
-        pv = bond.get_present_value(settlement, irr)
+        if source == target_currency:
+            raise ValueError("target_currency must differ from the bond's currency.")
+
+        bond = self.project(settlement, market)
+        convention = yield_convention or irr.rate_convention
+        pv_mkt = bond.get_present_value(settlement, irr)
         flows = bond.coupons.get_remaining_flows(settlement)
-        if source != target_currency:
-            payments = bond.coupons.get_remaining_end_dates(settlement)
+        payments = bond.coupons.get_remaining_end_dates(settlement)
+
+        if method is SwappedYieldMethod.FX_FORWARD:
+            pv = pv_mkt
             for pair in _delivery_pairs(source, target_currency):
-                purchase_fx = (
-                    market.get_cash_fx_rate(pair)
-                    if settlement == market.t
-                    else market.get_future_fx_rate(settlement, pair)
-                )
-                pv *= purchase_fx.value
+                pv *= market.get_cash_fx_rate(pair).value
                 flows *= market._future_fx_rates_at_ordinals(
                     pair, date_ordinals(payments)
                 )
-        times = bond.get_yield_time_fractions(settlement, convention)
-        return bond._solve_yield(flows, times, pv, convention, irr.rate)
+            times = bond.get_yield_time_fractions(settlement, convention)
+            return bond._solve_yield(flows, times, pv, convention, irr.rate)
+
+        rem_coupons = list(bond.coupons)[-len(payments) :]
+        current = rem_coupons[0]
+        res = np.array([c.residual for c in rem_coupons], dtype=float)
+        amort = np.array([c.amortization for c in rem_coupons], dtype=float)
+        alpha_tgt = np.array(
+            [
+                _coupon_time_fraction(bond, c, c.start_date, c.end_date, convention)
+                for c in rem_coupons
+            ],
+            dtype=float,
+        )
+
+        df_src = market.get_dfs(source, payments)
+        df_tgt = market.get_dfs(target_currency, payments)
+
+        full_days = (current.end_date - current.start_date).days
+        elapsed_frac = (
+            0.0
+            if settlement == current.start_date or full_days <= 0
+            else (settlement - current.start_date).days / full_days
+        )
+        current_interest = float(flows[0] - amort[0])
+        accrued_base = current_interest * elapsed_frac
+
+        if method is SwappedYieldMethod.PAR_ASSET_SWAP:
+            par = res[0] + accrued_base
+            pv_src = float((flows * df_src).sum())
+            target_pv = pv_src + (par - pv_mkt)
+        else:
+            alpha_src = np.array(
+                [
+                    _coupon_time_fraction(
+                        bond,
+                        c,
+                        c.start_date,
+                        c.end_date,
+                        getattr(c, "accrue_rate_convention", None)
+                        or getattr(getattr(c, "rate", None), "rate_convention", None)
+                        or irr.rate_convention,
+                    )
+                    for c in rem_coupons
+                ],
+                dtype=float,
+            )
+            times_irr = bond.get_yield_time_fractions(settlement, irr.rate_convention)
+            df_irr = irr.rate_convention.compounding.get_df_from_rate(
+                irr.rate, times_irr
+            )
+            alpha_elapsed = alpha_src[0] * elapsed_frac
+            denom = float((res * alpha_src * df_irr).sum()) - res[0] * alpha_elapsed
+            if denom <= 0:
+                raise ValueError("Could not adjust coupons to clean price 100.")
+            delta_c = (res[0] + accrued_base - pv_mkt) / denom
+            adj_flows = flows + delta_c * res * alpha_src
+            target_pv = float((adj_flows * df_src).sum())
+
+        return _solve_fixed_leg_rate(
+            res, amort, alpha_tgt, df_tgt, target_pv, convention
+        )
 
     def get_irr_with_zcc(
         self,
