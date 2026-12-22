@@ -1,3 +1,9 @@
+## v4.0.1 (2026-12-22)
+
+### Fixes
+
+- `Bond.get_swapped_yield` now computes mid-coupon elapsed accrual fractions using the current coupon's own accrual day-count convention (instead of calendar days), ensuring exact par clean price alignment (`100.0`) in `PAR_COUPON_SWAP` and consistent accrued interest in `PAR_ASSET_SWAP` on mid-coupon dates.
+
 ## v4.0.0 (2026-12-22)
 
 ### Breaking changes

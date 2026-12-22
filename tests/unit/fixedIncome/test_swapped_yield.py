@@ -226,3 +226,31 @@ def test_clbond_to_usd_icma_all_methods(market):
     # On flat curves with modest discount, all three methods agree closely (~10 bp).
     vals = [r.rate for r in results.values()]
     assert max(vals) - min(vals) < 10e-4
+
+
+def test_par_coupon_swap_mid_coupon_matches_clean_price_100():
+    # Settlement mid-first coupon (+73 calendar days vs 30E/360 accrued).
+    issue = date(2025, 1, 6)
+    s = issue + timedelta(days=73)
+    m = Market(
+        s,
+        risk_free_index=ICP,
+        curves={
+            ICP: flat_curve(s, 0.06),
+            Currency.USD: flat_curve(s, 0.04),
+            SOFR: flat_curve(s, 0.035),
+        },
+    )
+    m.add_fx_rate(s, FX_Rate(USDCLP, 900))
+    bond = InternationalBond(bullet_coupons(issue, 10, 2.5), "usd", 1_000_000)
+    irr = Rate(US_BOND_YIELD, 0.075)
+    # Verify exact match with PAR_ASSET_SWAP when bond is already at clean price 100.
+    par_irr = bond.valuate(s, clean_price=100.0).irr
+    pcs_at_par = bond.get_swapped_yield(m, par_irr, Currency.CLP)
+    asw_at_par = bond.get_swapped_yield(
+        m, par_irr, Currency.CLP, method=SwappedYieldMethod.PAR_ASSET_SWAP
+    )
+    assert pcs_at_par.rate == pytest.approx(asw_at_par.rate, abs=1e-12)
+    # Away from par mid-coupon, PAR_COUPON_SWAP produces a finite, sensible rate.
+    pcs_disc = bond.get_swapped_yield(m, irr, Currency.CLP)
+    assert pcs_disc.rate > pcs_at_par.rate

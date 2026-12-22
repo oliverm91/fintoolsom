@@ -592,12 +592,22 @@ class Bond(ABC):
         df_src = market.get_dfs(source, payments)
         df_tgt = market.get_dfs(target_currency, payments)
 
-        full_days = (current.end_date - current.start_date).days
-        elapsed_frac = (
-            0.0
-            if settlement == current.start_date or full_days <= 0
-            else (settlement - current.start_date).days / full_days
+        current_conv = (
+            getattr(current, "accrue_rate_convention", None)
+            or getattr(getattr(current, "rate", None), "rate_convention", None)
+            or irr.rate_convention
         )
+        full_cur = _coupon_time_fraction(
+            bond, current, current.start_date, current.end_date, current_conv
+        )
+        alpha_elapsed = (
+            0.0
+            if settlement == current.start_date
+            else _coupon_time_fraction(
+                bond, current, current.start_date, settlement, current_conv
+            )
+        )
+        elapsed_frac = alpha_elapsed / full_cur if full_cur > 0 else 0.0
         current_interest = float(flows[0] - amort[0])
         accrued_base = current_interest * elapsed_frac
 
@@ -625,7 +635,6 @@ class Bond(ABC):
             df_irr = irr.rate_convention.compounding.get_df_from_rate(
                 irr.rate, times_irr
             )
-            alpha_elapsed = alpha_src[0] * elapsed_frac
             denom = float((res * alpha_src * df_irr).sum()) - res[0] * alpha_elapsed
             if denom <= 0:
                 raise ValueError("Could not adjust coupons to clean price 100.")
