@@ -41,10 +41,12 @@ for preset yields, deposit conventions and the migration to immutable rates.
 
 [Floating and mixed bonds](src/fintoolsom/fixedIncome/README.md#floating-and-mixed-bonds)
 use the same [cash flow projections](src/fintoolsom/cashflows/README.md) as swaps.
-They also support discount margins and separate projection and discount sensitivities.
+They also support discount margins and `get_risk` for separate projection,
+discount and margin sensitivities.
 
 Use [`Bond.get_swapped_yield`](src/fintoolsom/fixedIncome/README.md#fx-hedged-yield)
-for the yield of fixed or projected payments hedged into another currency.
+for the yield of fixed-rate bonds hedged into another currency via cross-currency
+swaps or FX forwards.
 
 ### Chilean bonds
 
@@ -54,11 +56,11 @@ BTP0470930: CLP bullet issued 2018-03-01, 25 semi-annual coupons of 2.35.
 ```python
 from datetime import date
 from dateutil.relativedelta import relativedelta
-from fintoolsom.dates import Days30EDayCountConvention
+from fintoolsom.dates import ThirtyE360
 from fintoolsom.fixedIncome import CLBond, Coupon, Coupons
-from fintoolsom.rates import LinearInterestConvention, Rate, RateConvention
+from fintoolsom.rates import Linear, Rate, RateConvention
 
-accrual = RateConvention(LinearInterestConvention, Days30EDayCountConvention, 360)
+accrual = RateConvention(Linear(), ThirtyE360())
 issue = date(2018, 3, 1)
 ends = [issue + relativedelta(months=6 * (i + 1)) for i in range(25)]
 coupons = Coupons([

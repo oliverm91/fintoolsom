@@ -54,6 +54,8 @@ ScheduleGenerator().generate_schedule(date(2024, 1, 15), "2Y", "6M", mf)  # coup
   per business day: cheap for settlement lags, about 0.3 ms for a year (`n = 250`).
 - **Time fractions.** `Actual360().get_time_fraction(start, end)` accepts dates
   or aligned lists. `FixedBasis(day_count, base)` adapts existing day counts.
+  `ThirtyE360` is also exported under its market aliases `Thirty360ICMA`,
+  `Thirty360ISMA`, `ThirtyS360` and `Thirty360EU`.
   Use `context=AccrualContext(frequency=2, reference_dates=(a, b, c))` for
   Actual/Actual ICMA. Supply nominal boundaries covering the accrual, including
   irregular coupons. The same context carries the termination date for 30E/360 ISDA.

@@ -1,3 +1,10 @@
+## v5.0.1 (2026-12-23)
+
+### Docs
+
+- Updated `README.md` to fix the `CLBond` quick-start `RateConvention` snippet (`RateConvention(Linear(), ThirtyE360())`), align the `Bond.get_swapped_yield` description with fixed-rate bonds, and mention `InternationalBond.get_risk`.
+- Documented the `ThirtyE360` aliases (`Thirty360ICMA`, `Thirty360ISMA`, `ThirtyS360`, `Thirty360EU`) in `src/fintoolsom/dates/README.md`.
+
 ## v5.0.0 (2026-12-23)
 
 ### Breaking changes
