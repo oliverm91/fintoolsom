@@ -39,9 +39,13 @@ from .time_fractions import (
     ActualActualISDA,
     ActualActualICMA,
     Thirty360BondBasis,
+    Thirty360EU,
+    Thirty360ICMA,
+    Thirty360ISMA,
     Thirty360US,
     ThirtyE360,
     ThirtyE360ISDA,
+    ThirtyS360,
     NL360,
     NL365,
 )

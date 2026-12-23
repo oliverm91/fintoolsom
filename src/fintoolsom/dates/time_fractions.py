@@ -186,6 +186,12 @@ class Thirty360BondBasis(FixedBasis, TF_30_360Base):
 
 
 class ThirtyE360(FixedBasis, TF_30_360Base):
+    """30E/360 (Eurobond Basis).
+
+    Also exported under its market aliases: ``Thirty360ICMA``, ``Thirty360ISMA``,
+    ``ThirtyS360`` and ``Thirty360EU``.
+    """
+
     __slots__ = ()
 
     def __init__(self):
@@ -193,6 +199,12 @@ class ThirtyE360(FixedBasis, TF_30_360Base):
 
     def get_d_1_and_2(self, start_date, end_date):
         return min(30, start_date.day), min(30, end_date.day)
+
+
+Thirty360ICMA = ThirtyE360
+Thirty360ISMA = ThirtyE360
+ThirtyS360 = ThirtyE360
+Thirty360EU = ThirtyE360
 
 
 @dataclass(frozen=True, slots=True, init=False)

@@ -20,8 +20,12 @@ from fintoolsom.dates import (
     ActualActualICMA,
     ActualActualISDA,
     Thirty360BondBasis,
+    Thirty360EU,
+    Thirty360ICMA,
+    Thirty360ISMA,
     ThirtyE360,
     ThirtyE360ISDA,
+    ThirtyS360,
 )
 from tests.factories.day_counts import THIRTY_E_360, THIRTY_E_360_ISDA, D, calc360
 
@@ -178,6 +182,19 @@ def test_30e_360(start, end, days):
     assert ThirtyE360().get_day_count_factor(start, end) == pytest.approx(
         days / 360, rel=1e-15
     )
+
+
+@pytest.mark.parametrize(
+    "alias", [Thirty360ICMA, Thirty360ISMA, ThirtyS360, Thirty360EU]
+)
+def test_30e_360_aliases(alias):
+    assert alias is ThirtyE360
+    assert alias() == ThirtyE360()
+    assert hash(alias()) == hash(ThirtyE360())
+    for start, end, days in THIRTY_E_360:
+        assert alias().get_time_fraction(start, end) == pytest.approx(
+            days / 360, rel=1e-15
+        )
 
 
 @pytest.mark.parametrize("start, end, is_termination, days", THIRTY_E_360_ISDA)
