@@ -7,6 +7,7 @@ from dateutil.relativedelta import relativedelta
 from fintoolsom.curve_builder import build_curve_from_instruments
 from fintoolsom.fixedIncome import (
     Bond,
+    BondRisk,
     BondValuation,
     BondYieldConvention,
     Coupon,
@@ -50,7 +51,7 @@ def test_treasury_appendix_b_regular_issue():
     assert round(result.clean_price, 6) == 99.057893
     assert result.accrued_interest == 0
     assert result.dirty_price == result.clean_price
-    assert bond.get_irr_from_clean_price(issue, 99.057893).rate == pytest.approx(
+    assert bond.valuate(issue, clean_price=99.057893).irr.rate == pytest.approx(
         0.0884, abs=1e-9
     )
 
@@ -100,16 +101,17 @@ def test_outstanding_principal_and_direct_conversions():
     assert v.present_value == pytest.approx(60.3)
     assert v.amount == pytest.approx(2412)
     assert bond.get_present_value(t, v.irr) == pytest.approx(v.present_value)
-    assert bond.get_clean_price(t, v.irr) == pytest.approx(99)
-    assert bond.get_dirty_price(t, v.irr) == pytest.approx(100.5)
-    assert bond.get_dirty_price_from_amount(t, 2412, 2) == pytest.approx(100.5)
-    assert bond.get_clean_price_from_amount(t, 2412, 2) == pytest.approx(99)
-    assert bond.get_amount_from_clean_price(t, 99, 2) == pytest.approx(2412)
-    assert bond.get_amount_from_dirty_price(t, 100.5, 2) == pytest.approx(2412)
-    assert bond.get_amount_value(t, v.irr, 2) == pytest.approx(2412)
-    assert bond.get_irr_from_amount(t, 2412, fx=2).rate == pytest.approx(v.irr.rate)
-    assert bond.get_irr_from_dirty_price(t, 100.5).rate == pytest.approx(v.irr.rate)
-    assert bond.get_irr_from_clean_price(t, 99).rate == pytest.approx(v.irr.rate)
+    from_irr = bond.valuate(t, irr=v.irr, fx=2)
+    assert from_irr.clean_price == pytest.approx(99)
+    assert from_irr.dirty_price == pytest.approx(100.5)
+    assert from_irr.amount == pytest.approx(2412)
+    from_amount = bond.valuate(t, amount=2412, fx=2)
+    assert from_amount.dirty_price == pytest.approx(100.5)
+    assert from_amount.clean_price == pytest.approx(99)
+    assert from_amount.irr.rate == pytest.approx(v.irr.rate)
+    assert bond.valuate(t, dirty_price=100.5, fx=2).amount == pytest.approx(2412)
+    assert bond.valuate(t, dirty_price=100.5).irr.rate == pytest.approx(v.irr.rate)
+    assert bond.valuate(t, clean_price=99).irr.rate == pytest.approx(v.irr.rate)
 
 
 def test_long_first_coupon_and_explicit_nominal_dates():
@@ -145,9 +147,9 @@ def test_one_cash_flow_can_span_many_periods():
     zero = InternationalBond(
         Coupons([Coupon(100, 0, 100, START, date(2029, 1, 1), USD_DEPOSIT)]), "USD", 100
     )
-    assert zero.get_clean_price(START, Rate(US_BOND_YIELD, 0.06)) == pytest.approx(
-        100 / 1.03**10
-    )
+    assert zero.valuate(
+        START, irr=Rate(US_BOND_YIELD, 0.06)
+    ).clean_price == pytest.approx(100 / 1.03**10)
 
 
 @pytest.mark.parametrize(
@@ -227,11 +229,35 @@ def test_quote_conversion_does_not_solve_a_yield(monkeypatch):
     bond = bullet()
 
     def fail(*args):
-        pytest.fail("A direct conversion must not solve for a yield")
+        pytest.fail("compute_irr=False must not solve for a yield")
 
     monkeypatch.setattr(bond, "get_irr_from_present_value", fail)
-    assert bond.get_amount_from_clean_price(T, 100) == pytest.approx(1015000)
-    assert bond.get_clean_price_from_amount(T, 1015000) == pytest.approx(100)
+    from_clean = bond.valuate(T, clean_price=100, compute_irr=False)
+    assert from_clean.amount == pytest.approx(1015000)
+    assert from_clean.irr is None
+    from_amount = bond.valuate(T, amount=1015000, compute_irr=False)
+    assert from_amount.clean_price == pytest.approx(100)
+    assert from_amount.irr is None
+
+
+def test_fixed_bond_get_risk():
+    from fintoolsom.market import Currency, Market, OvernightRateIndex
+
+    bond = bullet(6)
+    sofr = OvernightRateIndex("SOFR", currency=Currency.USD)
+    curve = ModelCurve(
+        T, NelsonSiegelSvensson(0.05, -0.01, 0.01, 0.0, 1.5, 5.0), date(2035, 1, 1)
+    )
+    m = Market(T, risk_free_index=sofr, curves={sofr: curve})
+    risk = bond.get_risk(T, m, discount_margin_bps=25)
+    assert isinstance(risk, BondRisk)
+    assert risk.projection_dv01 == 0.0
+    assert risk.dv01 == pytest.approx(risk.discount_dv01)
+    assert risk.dv01 == pytest.approx(
+        bond.get_dv01(T, market=m, discount_margin_bps=25)
+    )
+    assert risk.discount_dv01 < 0
+    assert risk.spread_dv01 < 0
 
 
 def test_compounding_and_coupon_frequency_can_differ():

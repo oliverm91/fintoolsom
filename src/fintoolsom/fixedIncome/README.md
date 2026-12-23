@@ -10,6 +10,7 @@ Chilean and international bonds, deposits and a generic IRR solver.
 | `InternationalBond` | Clean price, dirty price, yield, PV and settlement amount. |
 | `BondYieldConvention` | Yield convention, nominal coupon frequency and optional reference dates. |
 | `BondValuation` | Immutable result of `InternationalBond.valuate`. |
+| `BondRisk` | Immutable DV01 breakdown returned by `InternationalBond.get_risk`. |
 | `CLBond` | Chilean bond defined by its coupon table. Valued on base 100, then scaled to `notional`. |
 | `Coupons`, `Coupon` | Coupon table: amortization, interest, residual, dates and the accrual `RateConvention`. |
 | `Deposit` | Chilean time deposit (single payment): value, DV01 and duration at a given rate. |
@@ -133,10 +134,9 @@ has already been made. Prices and amounts are unrounded.
 - Present value is per 100 of **original** principal, so after an amortization
   the dirty price is PV divided by the fraction of principal outstanding.
   The cash amount is `present_value * notional / 100 * fx`. FX defaults to 1.
-- Direct conversions such as `get_amount_from_clean_price(t, price)` and
-  `get_dirty_price_from_amount(t, amount)` skip the yield calculation.
-  `get_clean_price(t, irr)` and `get_dirty_price(t, irr)` discount the flows.
-  `get_irr_from_clean_price` and `get_irr_from_dirty_price` invert them.
+- Pass `compute_irr=False` to `valuate` or `valuate_from_market` to skip
+  the yield solver when converting between prices, PV and settlement amount
+  (`irr` is returned as `None`).
 - `get_present_value_zc` discounts to settlement for international bonds.
   For `CLBond` it retains the original curve date as the discount origin.
 
@@ -206,12 +206,13 @@ swap engine's observation dates without lookback or lockout.
 - `note.project(t, market)` resolves the outstanding payments once, for use
   with the existing price, yield, curve and duration methods at that settlement.
   Reproject the original bond when the market changes.
-- `get_dv01(t, market=market)` bumps both curves. `get_projection_dv01`,
-  `get_discount_dv01` and `get_spread_dv01` isolate each effect, holding any
-  supplied discount margin fixed except for the margin bump itself. Each uses
-  half the difference between +1 and -1 bp in bond currency on the original
-  notional. `get_yield_dv01(t, v.irr, market=market)` uses the analytical
-  derivative at a fixed projection.
+- `get_dv01(t, market=market)` bumps both curves jointly, while
+  `get_dv01(t, v.irr, market=market)` uses the analytical yield derivative at
+  a fixed projection. `get_risk(t, market, ...)` returns a `BondRisk` with
+  `dv01`, `projection_dv01`, `discount_dv01` and `spread_dv01` in one pass,
+  holding any supplied discount margin fixed except for `spread_dv01`. Each
+  uses half the difference between +1 and -1 bp in bond currency on the
+  original notional.
 
 ## CLBond
 

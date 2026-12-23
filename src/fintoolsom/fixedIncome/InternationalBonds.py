@@ -27,8 +27,18 @@ class BondValuation:
     accrued_interest: float
     present_value: float
     amount: float
-    irr: Rate
+    irr: Rate | None
     discount_margin_bps: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BondRisk:
+    """Signed market DV01 breakdown on the original notional."""
+
+    dv01: float
+    projection_dv01: float
+    discount_dv01: float
+    spread_dv01: float
 
 
 def _positive(value: float, name: str) -> float:
@@ -162,115 +172,6 @@ class InternationalBond(Bond):
         full = fraction(coupon.start_date, coupon.end_date, context=context)
         return 100 * coupon.interest / coupon.residual * elapsed / full
 
-    def get_dirty_price_from_clean_price(self, date: date, clean_price: float) -> float:
-        return _positive(clean_price + self.get_accrued_interest(date), "Dirty price")
-
-    def get_clean_price_from_dirty_price(self, date: date, dirty_price: float) -> float:
-        return _positive(dirty_price, "Dirty price") - self.get_accrued_interest(date)
-
-    def get_present_value_from_dirty_price(
-        self, date: date, dirty_price: float
-    ) -> float:
-        return (
-            _positive(dirty_price, "Dirty price") * self._current(date).residual / 100
-        )
-
-    def get_present_value_from_clean_price(
-        self, date: date, clean_price: float
-    ) -> float:
-        dirty = self.get_dirty_price_from_clean_price(date, clean_price)
-        return self.get_present_value_from_dirty_price(date, dirty)
-
-    def get_dirty_price_from_present_value(
-        self, date: date, present_value: float
-    ) -> float:
-        return (
-            _positive(present_value, "Present value")
-            * 100
-            / self._current(date).residual
-        )
-
-    def get_clean_price_from_present_value(
-        self, date: date, present_value: float
-    ) -> float:
-        dirty = self.get_dirty_price_from_present_value(date, present_value)
-        return self.get_clean_price_from_dirty_price(date, dirty)
-
-    def get_dirty_price(self, date: date, irr: Rate) -> float:
-        return self.get_dirty_price_from_present_value(
-            date, self.get_present_value(date, irr)
-        )
-
-    def get_clean_price(self, date: date, irr: Rate) -> float:
-        return self.get_clean_price_from_dirty_price(
-            date, self.get_dirty_price(date, irr)
-        )
-
-    def get_irr_from_dirty_price(self, date: date, dirty_price: float) -> Rate:
-        return self.get_irr_from_present_value(
-            date, self.get_present_value_from_dirty_price(date, dirty_price)
-        )
-
-    def get_irr_from_clean_price(self, date: date, clean_price: float) -> Rate:
-        return self.get_irr_from_present_value(
-            date, self.get_present_value_from_clean_price(date, clean_price)
-        )
-
-    def get_amount_from_present_value(
-        self, present_value: float, fx: float = 1.0
-    ) -> float:
-        return (
-            _positive(present_value, "Present value")
-            * self.notional
-            / 100
-            * _positive(fx, "FX")
-        )
-
-    def get_present_value_from_amount(self, amount: float, fx: float = 1.0) -> float:
-        return _positive(amount, "Amount") * 100 / self.notional / _positive(fx, "FX")
-
-    def get_amount_value(self, date: date, irr: Rate, fx: float = 1.0) -> float:
-        return self.get_amount_from_present_value(self.get_present_value(date, irr), fx)
-
-    def get_amount_from_dirty_price(
-        self, date: date, dirty_price: float, fx: float = 1.0
-    ) -> float:
-        return self.get_amount_from_present_value(
-            self.get_present_value_from_dirty_price(date, dirty_price), fx
-        )
-
-    def get_amount_from_clean_price(
-        self, date: date, clean_price: float, fx: float = 1.0
-    ) -> float:
-        return self.get_amount_from_present_value(
-            self.get_present_value_from_clean_price(date, clean_price), fx
-        )
-
-    def get_dirty_price_from_amount(
-        self, date: date, amount: float, fx: float = 1.0
-    ) -> float:
-        return self.get_dirty_price_from_present_value(
-            date, self.get_present_value_from_amount(amount, fx)
-        )
-
-    def get_clean_price_from_amount(
-        self, date: date, amount: float, fx: float = 1.0
-    ) -> float:
-        return self.get_clean_price_from_present_value(
-            date, self.get_present_value_from_amount(amount, fx)
-        )
-
-    def get_irr_from_amount(
-        self,
-        date: date,
-        amount: float,
-        irr_rate_convention: RateConvention | None = None,
-        fx: float = 1.0,
-    ) -> Rate:
-        return self.get_irr_from_present_value(
-            date, self.get_present_value_from_amount(amount, fx), irr_rate_convention
-        )
-
     def valuate(
         self,
         date: date,
@@ -284,8 +185,14 @@ class InternationalBond(Bond):
         present_value: float | None = None,
         amount: float | None = None,
         fx: float = 1.0,
+        compute_irr: bool = True,
     ) -> BondValuation:
-        """Resolve exactly one quote. FX scales the settlement amount only."""
+        """Resolve one quote into prices, PV, amount, yield and discount margin.
+
+        Pass ``compute_irr=False`` to skip the yield solver when converting
+        between prices, present value and cash amount. ``fx`` scales the
+        settlement amount only.
+        """
         if (
             sum(
                 x is not None
@@ -303,7 +210,9 @@ class InternationalBond(Bond):
             raise ValueError(
                 "Provide exactly one of clean_price, dirty_price, irr, present_value, amount or discount_margin_bps."
             )
+        fx_rate = _positive(fx, "FX")
         resolved = self if market is None else self.project(date, market)
+        residual = resolved._current(date).residual
         accrued = resolved.get_accrued_interest(date)
         discount = None
         if discount_curve is not None or market is not None:
@@ -323,19 +232,19 @@ class InternationalBond(Bond):
                 raise ValueError("The yield must use the bond's yield convention.")
             present_value = resolved.get_present_value(date, irr)
         elif amount is not None:
-            present_value = resolved.get_present_value_from_amount(amount, fx)
+            present_value = (
+                _positive(amount, "Amount") * 100 / resolved.notional / fx_rate
+            )
         elif clean_price is not None:
-            dirty_price = clean_price + accrued
+            dirty_price = _positive(clean_price + accrued, "Dirty price")
         if dirty_price is None:
-            dirty_price = resolved.get_dirty_price_from_present_value(
-                date, present_value
-            )
+            present_value = _positive(present_value, "Present value")
+            dirty_price = present_value * 100 / residual
         else:
-            present_value = resolved.get_present_value_from_dirty_price(
-                date, dirty_price
-            )
-        amount = resolved.get_amount_from_present_value(present_value, fx)
-        if irr is None:
+            dirty_price = _positive(dirty_price, "Dirty price")
+            present_value = dirty_price * residual / 100
+        amount = present_value * resolved.notional / 100 * fx_rate
+        if irr is None and compute_irr:
             irr = resolved.get_irr_from_present_value(date, present_value)
         if discount is not None and discount_margin_bps is None:
             discount_margin_bps = discount.margin_bps(present_value)
@@ -371,6 +280,7 @@ class InternationalBond(Bond):
         *,
         discount_curve: Curve | None = None,
         fx: float = 1.0,
+        compute_irr: bool = True,
     ) -> BondValuation:
         """Project with index curves and discount separately to settlement."""
         return self.valuate(
@@ -379,105 +289,74 @@ class InternationalBond(Bond):
             discount_curve=discount_curve,
             discount_margin_bps=0.0,
             fx=fx,
+            compute_irr=compute_irr,
         )
 
-    def get_yield_dv01(
-        self, date: date, irr: Rate, *, market: Market | None = None
-    ) -> float:
-        """Signed yield DV01 on the original notional with projected flows fixed."""
-        resolved = self.project(date, market) if market is not None else self
-        return Bond.get_dv01(resolved, date, irr)
+    def _floating_indexes(self, date: date, market: Market) -> set:
+        if not isinstance(self.coupons, FloatingSchedule):
+            return set()
+        return {
+            c.index
+            for c in self.coupons
+            if isinstance(c, (OvernightCoupon, TermRateCoupon))
+            and c.payment_date > date
+            and c.index in market.curves
+        }
 
-    def _curve_dv01(
-        self,
-        date: date,
-        market: Market,
-        discount_curve: Curve | None,
-        discount_margin_bps: float,
-        *,
-        projection: bool,
-        discount: bool,
-    ) -> float:
-        # Isolate the two roles even if a single curve supplies them both.
-        curve = self._discount_curve(market, discount_curve)
-        indexes = set()
-        if projection and isinstance(self.coupons, FloatingSchedule):
-            indexes = {
-                c.index
-                for c in self.coupons
-                if isinstance(c, (OvernightCoupon, TermRateCoupon))
-                and c.payment_date > date
-                and c.index in market.curves
-            }
-
-        def pv(shift):
-            scenario = copy(market)
-            scenario.curves = market.curves.copy()
-            for index in indexes:
-                scenario.curves[index] = market.get_index_curve(
-                    index
-                ).parallel_bump_bps(shift)
-            funding = curve.parallel_bump_bps(shift) if discount else curve
-            resolved = self.project(date, scenario)
-            return resolved._margin_discount(date, funding).pv(discount_margin_bps)
-
-        return (pv(1.0) - pv(-1.0)) * self.notional / 200
-
-    def get_projection_dv01(
-        self,
-        date: date,
-        market: Market,
-        *,
-        discount_curve: Curve | None = None,
-        discount_margin_bps: float = 0.0,
-    ) -> float:
-        """Bump the projection curves only, preserving observed fixings."""
-        return self._curve_dv01(
-            date,
-            market,
-            discount_curve,
-            discount_margin_bps,
-            projection=True,
-            discount=False,
-        )
-
-    def get_discount_dv01(
-        self,
-        date: date,
-        market: Market,
-        *,
-        discount_curve: Curve | None = None,
-        discount_margin_bps: float = 0.0,
-    ) -> float:
-        """Bump the discount curve only."""
-        return self._curve_dv01(
-            date,
-            market,
-            discount_curve,
-            discount_margin_bps,
-            projection=False,
-            discount=True,
-        )
-
-    def get_spread_dv01(
-        self,
-        date: date,
-        market: Market,
-        *,
-        discount_curve: Curve | None = None,
-        discount_margin_bps: float = 0.0,
-    ) -> float:
-        """Bump the discount margin while holding both curves fixed."""
-        curve = self._discount_curve(market, discount_curve)
-        discount = self.project(date, market)._margin_discount(date, curve)
-        return (
-            (
-                discount.pv(discount_margin_bps + 1)
-                - discount.pv(discount_margin_bps - 1)
+    def _bumped_projection(
+        self, date: date, market: Market, indexes: set, shift_bps: float
+    ) -> Self:
+        scenario = copy(market)
+        scenario.curves = market.curves.copy()
+        for index in indexes:
+            scenario.curves[index] = market.get_index_curve(index).parallel_bump_bps(
+                shift_bps
             )
-            * self.notional
-            / 200
-        )
+        return self.project(date, scenario)
+
+    def get_risk(
+        self,
+        date: date,
+        market: Market,
+        *,
+        discount_curve: Curve | None = None,
+        discount_margin_bps: float = 0.0,
+    ) -> BondRisk:
+        """Joint, projection, discount and margin DV01 on the original notional."""
+        curve = self._discount_curve(market, discount_curve)
+        indexes = self._floating_indexes(date, market)
+        scale = self.notional / 200
+
+        base = self.project(date, market)
+        base_discount = base._margin_discount(date, curve)
+        curve_up = curve.parallel_bump_bps(1.0)
+        curve_dn = curve.parallel_bump_bps(-1.0)
+
+        discount_dv01 = (
+            base._margin_discount(date, curve_up).pv(discount_margin_bps)
+            - base._margin_discount(date, curve_dn).pv(discount_margin_bps)
+        ) * scale
+        spread_dv01 = (
+            base_discount.pv(discount_margin_bps + 1.0)
+            - base_discount.pv(discount_margin_bps - 1.0)
+        ) * scale
+
+        if indexes:
+            proj_up = self._bumped_projection(date, market, indexes, 1.0)
+            proj_dn = self._bumped_projection(date, market, indexes, -1.0)
+            projection_dv01 = (
+                proj_up._margin_discount(date, curve).pv(discount_margin_bps)
+                - proj_dn._margin_discount(date, curve).pv(discount_margin_bps)
+            ) * scale
+            dv01 = (
+                proj_up._margin_discount(date, curve_up).pv(discount_margin_bps)
+                - proj_dn._margin_discount(date, curve_dn).pv(discount_margin_bps)
+            ) * scale
+        else:
+            projection_dv01 = 0.0
+            dv01 = discount_dv01
+
+        return BondRisk(dv01, projection_dv01, discount_dv01, spread_dv01)
 
     def get_dv01(
         self,
@@ -492,14 +371,25 @@ class InternationalBond(Bond):
         if irr is not None:
             if discount_curve is not None or discount_margin_bps:
                 raise ValueError("Yield DV01 does not take discount inputs.")
-            return self.get_yield_dv01(date, irr, market=market)
+            resolved = self.project(date, market) if market is not None else self
+            return Bond.get_dv01(resolved, date, irr)
         if market is None:
             raise ValueError("Provide an irr or market for DV01.")
-        return self._curve_dv01(
-            date,
-            market,
-            discount_curve,
-            discount_margin_bps,
-            projection=True,
-            discount=True,
+        curve = self._discount_curve(market, discount_curve)
+        indexes = self._floating_indexes(date, market)
+        proj_up = (
+            self._bumped_projection(date, market, indexes, 1.0)
+            if indexes
+            else self.project(date, market)
         )
+        proj_dn = (
+            self._bumped_projection(date, market, indexes, -1.0) if indexes else proj_up
+        )
+        return (
+            proj_up._margin_discount(date, curve.parallel_bump_bps(1.0)).pv(
+                discount_margin_bps
+            )
+            - proj_dn._margin_discount(date, curve.parallel_bump_bps(-1.0)).pv(
+                discount_margin_bps
+            )
+        ) * (self.notional / 200)

@@ -221,10 +221,11 @@ If SOFR rises, the projected payments increase. If discount rates rise, those pa
 
 ```{code-cell} python
 kwargs = {"discount_margin_bps": 175}
-projection = note.get_projection_dv01(t, m, **kwargs)
-discount = note.get_discount_dv01(t, m, **kwargs)
-joint = note.get_dv01(t, market=m, **kwargs)
-spread = note.get_spread_dv01(t, m, **kwargs)
+risk = note.get_risk(t, m, **kwargs)
+projection = risk.projection_dv01
+discount = risk.discount_dv01
+joint = risk.dv01
+spread = risk.spread_dv01
 def amount(bp):
     return note.valuate(t, market=m, discount_margin_bps=bp).amount
 

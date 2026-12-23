@@ -17,7 +17,6 @@ InternationalBond
 
 .. autoclass:: InternationalBond
    :members:
-   :undoc-members:
 
 CLBond
 ------
@@ -37,6 +36,13 @@ BondValuation
 -------------
 
 .. autoclass:: BondValuation
+   :members:
+   :undoc-members:
+
+BondRisk
+--------
+
+.. autoclass:: BondRisk
    :members:
    :undoc-members:
 

@@ -1,3 +1,18 @@
+## v5.0.0 (2026-12-23)
+
+### Breaking changes
+
+- Removed the 18 pairwise conversion methods on `InternationalBond` (`get_dirty_price_from_clean_price`, `get_clean_price_from_dirty_price`, `get_present_value_from_dirty_price`, `get_present_value_from_clean_price`, `get_dirty_price_from_present_value`, `get_clean_price_from_present_value`, `get_dirty_price`, `get_clean_price`, `get_irr_from_dirty_price`, `get_irr_from_clean_price`, `get_amount_from_present_value`, `get_present_value_from_amount`, `get_amount_value`, `get_amount_from_dirty_price`, `get_amount_from_clean_price`, `get_dirty_price_from_amount`, `get_clean_price_from_amount`, and `get_irr_from_amount`). Use `InternationalBond.valuate(...)` instead; pass `compute_irr=False` to skip the yield solver when converting between prices, present value and cash amount.
+- Removed `InternationalBond.get_yield_dv01`, `get_projection_dv01`, `get_discount_dv01` and `get_spread_dv01`. Use `get_dv01(date, irr, market=...)` for yield DV01 and `get_risk(date, market, ...)` for the full market DV01 breakdown.
+- `BondValuation.irr` is now `Rate | None` (it is `None` when `compute_irr=False` and `irr` is not the input quote).
+
+### Added
+
+- Added `BondRisk` (`dv01`, `projection_dv01`, `discount_dv01`, `spread_dv01`), exported from `fintoolsom.fixedIncome`, and `InternationalBond.get_risk` to compute all four market sensitivities in a single pass.
+- Added `compute_irr: bool = True` to `InternationalBond.valuate` and `InternationalBond.valuate_from_market`.
+- Added market aliases `Thirty360ICMA`, `Thirty360ISMA`, `ThirtyS360` and `Thirty360EU` for `ThirtyE360` in `fintoolsom.dates`.
+- Added Python 3.15 support.
+
 ## v4.0.1 (2026-12-22)
 
 ### Fixes

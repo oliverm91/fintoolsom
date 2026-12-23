@@ -6,6 +6,7 @@ import pytest
 from fintoolsom.cashflows import OvernightLeg
 from fintoolsom.dates import ModifiedFollowingConvention
 from fintoolsom.fixedIncome import (
+    BondRisk,
     FixedCoupon,
     InternationalBond,
     OvernightCoupon,
@@ -228,25 +229,23 @@ def test_risk_against_repricing(index):
     discount = (value(d=0.0401) - value(d=0.0399)) / 2
     spread = (value(s=101) - value(s=99)) / 2
     total = (value(0.0501, 0.0401) - value(0.0499, 0.0399)) / 2
-    assert note.get_projection_dv01(T, m, discount_margin_bps=100) == pytest.approx(
-        projection, abs=1e-8
-    )
-    assert note.get_discount_dv01(T, m, discount_margin_bps=100) == pytest.approx(
-        discount, abs=1e-8
-    )
-    assert note.get_spread_dv01(T, m, discount_margin_bps=100) == pytest.approx(
-        spread, abs=1e-8
-    )
+    risk = note.get_risk(T, m, discount_margin_bps=100)
+    assert isinstance(risk, BondRisk)
+    assert risk.projection_dv01 == pytest.approx(projection, abs=1e-8)
+    assert risk.discount_dv01 == pytest.approx(discount, abs=1e-8)
+    assert risk.spread_dv01 == pytest.approx(spread, abs=1e-8)
+    assert risk.dv01 == pytest.approx(total, abs=1e-8)
     assert note.get_dv01(T, market=m, discount_margin_bps=100) == pytest.approx(
         total, abs=1e-8
     )
     assert m.curves == original
     irr = note.valuate_from_market(T, m).irr
     snapshot = note.project(T, m)
-    up, down = (snapshot.get_amount_value(T, irr.bump_bps(b)) for b in (1, -1))
-    assert note.get_yield_dv01(T, irr, market=m) == pytest.approx(
-        (up - down) / 2, rel=1e-7
-    )
+    up, down = (snapshot.valuate(T, irr=irr.bump_bps(b)).amount for b in (1, -1))
+    assert note.get_dv01(T, irr, market=m) == pytest.approx((up - down) / 2, rel=1e-7)
+    fast = note.valuate_from_market(T, m, compute_irr=False)
+    assert fast.irr is None
+    assert fast.discount_margin_bps == 0.0
 
 
 def test_joint_curve_risk_offsets_at_reset():
@@ -255,11 +254,12 @@ def test_joint_curve_risk_offsets_at_reset():
     assert note.get_dv01(A, market=m, discount_margin_bps=150) == pytest.approx(
         0, abs=1e-8
     )
-    assert note.get_discount_dv01(A, m) < 0
-    assert note.get_projection_dv01(A, m) > 0
-    assert note.get_spread_dv01(A, m) < 0
-    assert note.get_yield_dv01(A, Rate(US_BOND_YIELD, 0.04), market=m) < 0
-    assert bond(TERM).get_projection_dv01(B, market(B - timedelta(days=1))) > 0
+    risk = note.get_risk(A, m)
+    assert risk.discount_dv01 < 0
+    assert risk.projection_dv01 > 0
+    assert risk.spread_dv01 < 0
+    assert note.get_dv01(A, Rate(US_BOND_YIELD, 0.04), market=m) < 0
+    assert bond(TERM).get_risk(B, market(B - timedelta(days=1))).projection_dv01 > 0
 
 
 def test_coupon_sequence_and_common_terms():

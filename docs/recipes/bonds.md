@@ -89,7 +89,7 @@ from fintoolsom.rates import US_BOND_YIELD
 s = date(2025, 1, 15)
 fixed = InternationalBond(bullet(s, 10, 2.5), "usd", 1_000_000)
 y = Rate(US_BOND_YIELD, 0.05)
-amounts = [fixed.get_amount_value(s, y.bump_bps(bp)) for bp in (-1, 0, 1)]
+amounts = [fixed.valuate(s, irr=y.bump_bps(bp)).amount for bp in (-1, 0, 1)]
 down, base, up = amounts
 duration = fixed.get_duration_from_rate(s, y)
 dv01 = fixed.get_dv01(s, y)
