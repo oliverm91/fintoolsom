@@ -1,6 +1,14 @@
 # Histórico para pruebas de calibración
 
-`quotes.zip` contiene 1.244 cierres hábiles de Chile entre el 27 de diciembre de 2021 y el 24 de diciembre de 2026. Cada archivo `AAAA-MM-DD.json` tiene las 73 cotizaciones y las convenciones de [la plantilla](../market_checks/quotes.json). La fecha del nombre se pasa a `build_quotes`.
+`quotes.zip` contiene 1.244 cierres hábiles de Chile entre el 27 de diciembre de 2021 y el 24 de diciembre de 2026. Cada archivo `AAAA-MM-DD.json` tiene las 73 cotizaciones y las convenciones de [la plantilla](../market_checks/quotes.json). Para cargar todo el histórico en orden cronológico desde la raíz del repositorio, usa [build_quotes](build_quotes.py).
+
+```python
+from datetime import date
+from dev_data.build_quotes import build_quotes
+
+history = build_quotes()
+quotes = history[date(2024, 7, 8)]
+```
 
 `observations.csv` cubre los 1.826 días corridos del 27 de diciembre de 2021 al 26 de diciembre de 2026. Las filas con `usdclp` tienen JSON. Las tasas se expresan en decimales y las celdas vacías indican datos ausentes. Las fechas corresponden a la vigencia de las observaciones. Para un backtest con información disponible en tiempo real se requieren además las fechas de publicación.
 

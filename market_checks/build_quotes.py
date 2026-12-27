@@ -109,7 +109,13 @@ def build_quotes(
     path = Path(quotes_file_path)
     with path.open(encoding="utf-8") as f:
         groups: list[dict] = json.load(f)
+    return build_quotes_from_groups(quote_date, groups)
 
+
+def build_quotes_from_groups(
+    quote_date: date, groups: list[dict]
+) -> list[InstrumentQuote]:
+    """Build a day's quotes from the decoded groups of a market snapshot."""
     result: list[InstrumentQuote] = []
 
     for group in groups:
