@@ -80,6 +80,49 @@ market.get_dfs(Currency.CLP, dates, collateral=sofr)  # CLP_ICP * SOFR / USD_ICP
   including curves supplied to the constructor. To roll an earlier curve forward,
   use `market.set_curve(key, curve.get_aged_curve(market.t))` where supported.
 
+## Deterministic carry
+
+`market.age(u)` returns a new pricing market at a later date using only the
+original close. The roll date must precede every curve's last date. The result
+is detached from any `MarketHistory` view. Treat the added fixings as scenario
+values when preparing historical calibration samples.
+
+```python
+future = market.age(u)
+sofr_fixing = future.get_index("SOFR").get_rate(u)  # u is a US business day
+icp_level = future.get_index("ICP").get_value(u)
+cash = future.get_cash_fx_rate(usdclp)
+spot = future.get_fx_rate(u, usdclp)
+```
+
+- Each curve is exposed through the `Curve` interface. At maturity `T` the
+  new discount factor is `DF(t, T) / DF(t, u)`. This keeps the original
+  interpolation between knots, including for cubic splines.
+- Projection curves are keyed by index. Histories are keyed by name.
+  Aging fills missing SOFR fixings through `u` from each business day to
+  the next, using SOFR's own curve and day count. The fixing covers any
+  intervening holidays. Existing fixings take priority. Term rates use
+  the spot lag and full index tenor. Unlinked histories and named rates
+  are copied unchanged.
+- ICP levels grow by the inverse of their index DF. A registered level
+  history needs a level at the original close. With only an index curve,
+  the generated history starts at 100 for ratio-based accrual.
+- Cash FX at `u` equals today's forward for `u`. Quoted spot at `u` equals
+  today's forward for the pair's spot settlement date at `u`. Both quote
+  directions and intermediate dates are populated. Loaded UF levels are
+  preserved, then the funding ratio projects the remaining dates through
+  `u`. Aging assumes no new CPI surprise. A spot without both funding
+  curves retains its history and generates a warning.
+- FX volatility uses a forward-variance convention at each quoted delta.
+  For each surviving expiry, subtract the elapsed total variance and divide
+  by remaining time before taking the square root. The rolled foreign
+  curve determines the delta-to-strike conversion. Nonpositive remaining
+  variance raises an error. Once all expiries pass, the last original smile
+  is held flat across tenors.
+
+See the [portfolio notebook](../../../dev_data/portfolio_valuation.ipynb)
+for a worked example of accrual and repricing.
+
 ## FX spot lag
 
 A pair's `spot_lag` is its market convention: business days from the trade date to

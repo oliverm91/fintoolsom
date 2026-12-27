@@ -268,12 +268,22 @@ class OvernightRateHistory(OvernightHistory, RateHistory):
         self._check_for_gaps()
         self._rebuild_index()
 
+    def _level_on(self, day: date) -> float:
+        """Allow a valuation boundary inside a weekend or holiday accrual."""
+        if day in self._index_values:
+            return self._index_values[day]
+        if self.calendar.is_holiday(day):
+            previous = self.calendar.add_business_days(day, -1)
+            if previous in self.rates:
+                return self._index_values[previous] * self.rates[
+                    previous
+                ].get_wealth_factor(previous, day)
+        raise KeyError(day)
+
     def get_accrued_interest(
         self, notional: float, start_date: date, end_date: date
     ) -> float:
-        return notional * (
-            self._index_values[end_date] / self._index_values[start_date] - 1.0
-        )
+        return notional * (self._level_on(end_date) / self._level_on(start_date) - 1.0)
 
     def spot_overnight_rate(self, t: date) -> Rate:
         # Today's published overnight fixing applies forward to [t, t+1bd].

@@ -82,6 +82,24 @@ class Market:
             v = self.indexes_history.pop(k)
             self.indexes_history[k.upper()] = v
 
+    def age(self, future_date: date) -> Market:
+        """Return an independent market carried to a strictly later date.
+
+        Rebase each curve by its discount factor at the new date. Generate
+        missing index fixings from projection curves and spot quotes from
+        settlement-date forwards. Previously loaded fixings and published UF
+        levels take precedence. An FX pair missing a funding curve retains
+        its history only, with a warning. Volatilities roll by forward total
+        variance at each quoted delta.
+
+        The date must precede every curve's horizon. No subsequent market
+        observations, random shocks or recalibration of rate curves enter.
+        The returned market is detached from any historical view.
+        """
+        from ._aging import age_market
+
+        return age_market(self, future_date)
+
     # ── Curves ───────────────────────────────────────────────────────────────
 
     def set_curve(self, key: Index | Currency, curve: Curve) -> None:

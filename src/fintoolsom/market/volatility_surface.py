@@ -852,6 +852,8 @@ class VolatilitySurface:
             self.days,
         )
         self.interpolation_method = interpolation_method
+        self._interpolation_kwargs = dict(kwargs)
+        self._roll_origin = None
 
         grid = (
             self.days,
@@ -868,6 +870,52 @@ class VolatilitySurface:
             raise NotImplementedError(
                 f"Interpolation method: {interpolation_method} not implemented."
             )
+
+    def get_aged_surface(
+        self, elapsed_days: int, foreign_curve: Curve
+    ) -> "VolatilitySurface":
+        """Carry total variance forward at constant quoted delta.
+
+        Subtract elapsed variance from each surviving expiry. Interpolate
+        variance linearly in time, with flat volatility before the first
+        expiry. Beyond the last expiry, carry the final smile flat.
+        Recompute the delta-to-strike mapping with the rolled foreign DFs.
+        """
+        if not isinstance(elapsed_days, (int, np.integer)) or elapsed_days <= 0:
+            raise ValueError("Expected a positive integer number of elapsed days")
+        # A sequence of rolls must use the same tail smile as a single roll
+        # beyond the last original expiry.
+        if self._roll_origin is None:
+            tenors, quotes = self.days.copy(), self.vols.copy()
+        else:
+            tenors, quotes, previous = self._roll_origin
+            elapsed_days += previous
+        live = tenors > elapsed_days
+        if live.any():
+            # The common Act/365 denominator cancels in the variance ratios.
+            total = tenors[:, None] * quotes**2
+            grid = np.r_[0, tenors]
+            used = np.array(
+                [np.interp(elapsed_days, grid, np.r_[0, col]) for col in total.T]
+            )
+            days = tenors[live] - elapsed_days
+            remaining = total[live] - used
+            if np.any(remaining <= 0):
+                raise ValueError("Non-positive forward variance at a quoted delta")
+            vols = np.sqrt(remaining / days[:, None])
+        else:
+            days = tenors
+            vols = np.broadcast_to(quotes[-1], quotes.shape)
+        result = type(self)(
+            days,
+            self.deltas,
+            vols,
+            foreign_curve,
+            self.interpolation_method,
+            **self._interpolation_kwargs,
+        )
+        result._roll_origin = (tenors, quotes, elapsed_days)
+        return result
 
     def get_volatility(
         self, log_moneyness: float | np.ndarray, days: float

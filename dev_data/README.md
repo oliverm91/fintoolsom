@@ -22,6 +22,26 @@ market = markets[date(2024, 7, 8)]
 
 `observations.csv` cubre los 1.826 días corridos del 27 de diciembre de 2021 al 26 de diciembre de 2026. Las filas con `usdclp` tienen JSON. Las tasas se expresan en decimales y las celdas vacías indican datos ausentes. Las fechas corresponden a la vigencia de las observaciones. Para un backtest con información disponible en tiempo real se requieren además las fechas de publicación.
 
+## Valorización de cartera y paso del tiempo
+
+[portfolio_valuation.ipynb](portfolio_valuation.ipynb) carga las 1.244 fechas
+y usa dos cierres para construir las curvas ICP, SOFR, USD bajo ICP y UF
+bajo ICP. Ejecuta todas las celdas desde la raíz o desde `dev_data` con un
+kernel de Jupyter que tenga instalado el proyecto. El grupo `docs` de
+`uv` incluye `ipykernel`.
+
+[portfolio.csv](portfolio.csv) guarda 380 contratos sintéticos pactados a
+valor par al 13 de noviembre de 2026. La cartera incluye 30 swaps ICP, 10 SOFR,
+5 de basis USD–CLP, 5 a tasa fija en ambas monedas, 5 UF–ICP, 300 forwards
+USDCLP y 25 NDF UFCLP. Los vencimientos se miden al 24 de diciembre de 2026.
+Las tasas y spreads se expresan en decimales anuales. El nocional de la
+primera pata está en la unidad indicada en `unit`.
+
+El notebook valoriza en CLP al cierre del 24 de diciembre y calcula el
+efecto del devengo hasta el 15 de enero de 2027 con `Market.age`. El tramo
+corto de UF depende del primer swap UF a un año y de los niveles diarios
+reconstruidos hasta el día 9. Los valores excluyen flujos ya pagados.
+
 ## Prueba de calibración y simulación
 
 Desde la raíz, `python -m dev_data.stochastic_check` calibra G2++ para ICP,
