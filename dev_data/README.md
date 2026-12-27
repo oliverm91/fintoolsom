@@ -37,10 +37,20 @@ USDCLP y 25 NDF UFCLP. Los vencimientos se miden al 24 de diciembre de 2026.
 Las tasas y spreads se expresan en decimales anuales. El nocional de la
 primera pata está en la unidad indicada en `unit`.
 
-El notebook valoriza en CLP al cierre del 24 de diciembre y calcula el
-efecto del devengo hasta el 15 de enero de 2027 con `Market.age`. El tramo
-corto de UF depende del primer swap UF a un año y de los niveles diarios
-reconstruidos hasta el día 9. Los valores excluyen flujos ya pagados.
+El notebook proyecta variables de mercado por devengo forward (`Market.age`,
+tasas a 3Y en 1–5 años para ICP, SOFR y UF, y USDCLP mensual a 5 años),
+valoriza en CLP al cierre del 24 de diciembre, calcula el efecto del devengo
+hasta el 15 de enero de 2027, grafica la evolución determinista del MTM hasta
+el último vencimiento de la cartera (tanto con caja devengada a la curva
+forward TPM/ICP como solo flujos abiertos con saltos de cupones y
+vencimientos), muestra la evolución individual de un swap con MTM positivo
+hasta su vencimiento, define el `ModelSet` estocástico para las curvas
+principales, derivadas y paridades, ejecuta su calibración híbrida con
+correlaciones empíricas y simula 10.000 trayectorias de Monte Carlo bajo $Q$
+para comparar media (±1,96 SE), P5 y P95 contra mercado en tasas 3Y (ICP,
+SOFR, USD local e inflación implícita) y en USDCLP y UFCLP. El tramo corto de
+UF depende del primer swap UF a un año y de los niveles diarios reconstruidos
+hasta el día 9. Los valores abiertos excluyen flujos ya pagados.
 
 ## Prueba de calibración y simulación
 
