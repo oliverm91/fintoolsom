@@ -10,6 +10,16 @@ history = build_quotes()
 quotes = history[date(2024, 7, 8)]
 ```
 
+[build_markets](build_markets.py) carga el histórico una vez con `build_quotes()` y ejecuta `build_curves()` por fecha para construir las curvas ICP, SOFR y USD bajo ICP. Cada mercado incluye los niveles ICP hasta su fecha, el fixing SOFR usado y las paridades USDCLP y UFCLP del día.
+
+```python
+from datetime import date
+from dev_data.build_markets import build_markets
+
+markets = build_markets()
+market = markets[date(2024, 7, 8)]
+```
+
 `observations.csv` cubre los 1.826 días corridos del 27 de diciembre de 2021 al 26 de diciembre de 2026. Las filas con `usdclp` tienen JSON. Las tasas se expresan en decimales y las celdas vacías indican datos ausentes. Las fechas corresponden a la vigencia de las observaciones. Para un backtest con información disponible en tiempo real se requieren además las fechas de publicación.
 
 ## Origen de los datos
@@ -32,7 +42,7 @@ quotes = history[date(2024, 7, 8)]
 | USDCLP Forward Points | Los 9 valores son puntos en CLP por USD calculados por paridad con las curvas ICP y USD bajo ICP. Esta última parte de SOFR y añade un basis de dos factores. El factor corto incorpora innovaciones del dólar observado. |
 | USDCLP XCCY Basis ICP/SOFR | Los 18 spreads de la pata pagadora se calcularon a la par con las curvas anteriores y se expresan en puntos base. |
 
-Los factores sintéticos usan la semilla 20261227. El constructor emite `RedundantQuoteWarning` por cinco XCCY de hasta 1Y cuyos pilares ya cubren los forwards. Se verificó el valor presente de los 73 instrumentos de cada cierre, incluidos esos cinco.
+Los factores sintéticos usan la semilla 20261227. El constructor emite `RedundantQuoteWarning` por cinco XCCY de hasta 1Y cuyos pilares ya cubren los forwards. `build_markets()` filtra ese aviso para evitar 1.244 repeticiones. Se verificó el valor presente de los 73 instrumentos de cada cierre, incluidos esos cinco.
 
 ## Cargar cotizaciones por instrumento y plazo
 
