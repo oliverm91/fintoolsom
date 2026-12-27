@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+from datetime import date
+from enum import StrEnum
+import numpy as np
+
+
+class CalibrationMethod(StrEnum):
+    OLS = "ols"
+    MLE = "mle"
+    KALMAN = "kalman"
+    COVARIANCE = "covariance"
+
+
+class ParameterSource(StrEnum):
+    HISTORICAL = "historical"
+    FIXED = "fixed"
+    MARKET = "market"
+    REGULARIZED = "regularized"
+
+
+@dataclass
+class CalibrationResult:
+    model: object
+    measure: str
+    method: str
+    parameter_sources: dict[str, ParameterSource]
+    calibration_date: date | None = None
+    historical_period: tuple[date, date] | None = None
+    errors: np.ndarray = field(default_factory=lambda: np.empty(0))
+    diagnostics: dict = field(default_factory=dict)
+    converged: bool = True
+
+    @property
+    def parameters(self):
+        return parameters(self.model)
+
+
+def parameters(model):
+    return {
+        f.name: float(getattr(model, f.name))
+        for f in fields(model)
+        if f.name != "curve"
+    }
+
+
+def check_fixed(model, fixed):
+    unknown = set(fixed) - parameters(model).keys()
+    if unknown:
+        raise ValueError(f"Unknown model parameters: {sorted(unknown)}")
+
+
+def bounds(names):
+    ranges = {
+        "a": (1e-5, 50.0),
+        "b": (1e-5, 50.0),
+        "sigma": (1e-8, 5.0),
+        "eta": (1e-8, 5.0),
+        "rho": (-0.99999, 0.99999),
+        "x0": (1e-9, 3.0),
+    }
+    return np.array([ranges.get(k, (-5.0, 5.0)) for k in names]).T

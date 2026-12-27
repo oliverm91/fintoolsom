@@ -24,6 +24,14 @@ from .index_history import (
 from .localities import Locality
 from .uf import UFConvention
 from .market import Market
+from .curve_history import CurveHistory, PCAResult
+from .market_history import (
+    DiscountCurveKey,
+    MarketHistory,
+    MarketHistoryView,
+    QuoteHistory,
+    VolatilitySurfaceHistory,
+)
 from .conventions import (
     PaymentFrequency,
     LegSpec,

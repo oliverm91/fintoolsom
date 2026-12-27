@@ -379,6 +379,9 @@ class OvernightInterestPriceHistory(OvernightHistory, InterestPriceHistory):
     """
 
     index: OvernightInterestPriceIndex
+    _filled_dates: set[date] = field(
+        default_factory=set, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self):
         if not self.values:
@@ -408,6 +411,7 @@ class OvernightInterestPriceHistory(OvernightHistory, InterestPriceHistory):
             if t not in values:
                 days_elapsed = (t - t_start).days
                 values[t] = values[t_start] * ratio ** (days_elapsed / days_total)
+                self._filled_dates.add(t)
                 if verbose:
                     warnings.warn(
                         f"{self.name}: no value for {t}, filled by interpolation."
@@ -424,6 +428,7 @@ class OvernightInterestPriceHistory(OvernightHistory, InterestPriceHistory):
         values = self.values
         first, last = min(values), max(values)
         values[t] = value
+        self._filled_dates.discard(t)
         if t > last:
             self._fill_between(last, t)
         elif t < first:

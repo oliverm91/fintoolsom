@@ -29,6 +29,29 @@ equal when their names are. Fixings live in a history, stored in
   `rate_convention` (linear Act/360 by default) is the convention of any rate
   implied from two levels.
 
+## Point-in-time histories
+
+`MarketHistory.from_markets(markets, quotes=None)` accepts dated closes and
+optional instrument quotes. Use `history.get_market(t)` to recover a pricing
+market including the fixings known by that close. Corrections enter on the
+first snapshot containing them. Supply actual vintages if data are revised.
+The cutoff permits already published UF levels up to `last_known_uf_date(t)`.
+
+Use `view = history.as_of(t)` **before** extracting series in a backtest.
+This applies the observation cutoff even to a later revision of an old fixing.
+`view.get_index_history(index)`, `view.get_fx_history(pair)`, `view.quotes_history`
+and `view.get_volatility_surface_history(pair)` give the corresponding series.
+The optional keyword `Market(t, history=view)` supplies fixings to a new market
+before bootstrapping. The original constructor still accepts direct histories.
+
+Use `view.get_curve_history(sofr)` for projection or
+`view.get_curve_history(Currency.USD, icp)` for USD discounting under ICP.
+`CurveHistory` computes discount factors, continuously compounded zero and
+forward rates, changes, spread histories on common dates and PCA of changes.
+Rows follow sorted close dates. Columns follow the supplied tenors. Numbers
+are Act/365 years rounded to days, strings like `"3M"` are unadjusted and
+`Term` applies its own convention. See the [calibration example](../calibration/README.md).
+
 ## Curves in the market
 
 `Market.curves` maps a key to a curve (see `fintoolsom.rates`); the key gives the

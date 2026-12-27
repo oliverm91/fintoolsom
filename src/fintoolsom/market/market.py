@@ -14,6 +14,8 @@ from ..dates import Calendar, get_calendar
 from ..dates.date_counts import date_ordinals
 
 if TYPE_CHECKING:
+    from .market_history import MarketHistoryView
+
     # Deferred: volatility_surface imports derivatives.calculator, which imports
     # Swap (derivatives.swaps -> market.currencies), so a runtime import here
     # would cycle back into this module before Market is defined.
@@ -44,8 +46,13 @@ class Market:
     volatility_surfaces: dict[CurrencyPair, VolatilitySurface] = field(
         default_factory=dict
     )
+    history: MarketHistoryView | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
     def __post_init__(self):
+        if self.history is not None:
+            self.history.populate(self)
         if self.risk_free_index is not None and self.risk_free_index.currency is None:
             raise ValueError(
                 f"risk_free_index '{self.risk_free_index.name}' needs a currency: it funds that currency."

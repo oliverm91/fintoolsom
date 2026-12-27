@@ -1,6 +1,29 @@
 # fintoolsom.models
 
-Parametric term-structure models: Nelson-Siegel and Nelson-Siegel-Svensson.
+## Stochastic models
+
+Rates and volatilities are annual decimals and times are Act/365 years.
+Use `fit_curve(curve)` to obtain a new shifted model. `get_df(t)` returns
+its initial discount factor. `bond_price(t, maturity, state)` gives a
+conditional discount factor and `get_curve(day, state)` exposes a pricing
+curve. Pass an initial curve for the date range of an unshifted model.
+
+| Class | State and parameters |
+|---|---|
+| `OrnsteinUhlenbeck(a, theta, sigma)` | Scalar mean-reverting level |
+| `SquareRoot(a, theta, sigma)` | Nonnegative process with exact noncentral chi-square transitions |
+| `Vasicek(a, theta, sigma, r0)` | One centered factor `r - theta` |
+| `CIR(a, theta, sigma, x0)`, `CIRPlusPlus(..., curve=...)` | Positive or zero factor before any deterministic shift |
+| `HullWhite1F(a, sigma, curve=...)` | One centered Gaussian factor with a deterministic shift |
+| `G2PlusPlus(a, b, sigma, eta, rho, curve=...)` | Two centered correlated Gaussian factors with a deterministic shift |
+| `GaussianSpreadModel` | One shifted Gaussian factor on a continuous zero spread |
+| `GBM(mu, sigma)` | FX level with arithmetic drift under P |
+| `InflationModel` | Gaussian expectations, monthly log surprises and a seasonal trend |
+
+`transition(state, dt, rng)` uses a NumPy generator. Gaussian rate states have a
+final factor axis even in one dimension. `transition_with_integral(state, t, end, rng)`
+also returns the integrated short rate. Scalar processes take an array of levels.
+See [calibration and scenarios](../calibration/README.md) for the full workflow.
 
 ## Nelson-Siegel family (`NelsonSiegelSvensson.py`)
 

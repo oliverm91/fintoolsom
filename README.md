@@ -28,7 +28,8 @@ financial methodology, a bilingual glossary and a searchable Python API.
 | [`curve_builder`](src/fintoolsom/curve_builder/README.md) | `build_curves`: bootstraps every index and discount curve from quotes |
 | [`derivatives`](src/fintoolsom/derivatives/README.md) | FX forwards and NDFs, swaps (IRS, OIS, basis, cross-currency, UF), FX options; `Calculator` |
 | [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
-| [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson |
+| [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX and inflation |
+| [`calibration`, `risk_factors`, `simulation`](src/fintoolsom/calibration/README.md) | Historical, market and hybrid fits, derived curves and joint market scenarios |
 
 ## Quick start
 

@@ -22,6 +22,23 @@ market = markets[date(2024, 7, 8)]
 
 `observations.csv` cubre los 1.826 días corridos del 27 de diciembre de 2021 al 26 de diciembre de 2026. Las filas con `usdclp` tienen JSON. Las tasas se expresan en decimales y las celdas vacías indican datos ausentes. Las fechas corresponden a la vigencia de las observaciones. Para un backtest con información disponible en tiempo real se requieren además las fechas de publicación.
 
+## Prueba de calibración y simulación
+
+Desde la raíz, `python -m dev_data.stochastic_check` calibra G2++ para ICP,
+Hull-White para SOFR, factores gaussianos para el basis USD y la compensación
+de inflación, y GBM para USDCLP. Estima correlaciones en fechas comunes y
+simula 1.000 trayectorias a 12 meses con semilla 42. Imprime parámetros,
+límites alcanzados y las paridades de la primera trayectoria. La función
+`run()` devuelve todas las trayectorias.
+
+Solo en esta prueba, las tasas par de swaps UF de 1 a 10 años se usan como
+aproximaciones de tasas cero continuas. Los niveles de UF que faltan hasta el
+próximo día 9 se reconstruyen con la variación observada desde el día 9
+anterior. La dispersión del IPC mensual desestacionalizado aproxima la
+volatilidad de las sorpresas. Para validar el modelo hacen falta curvas reales
+de UF, niveles publicados por fecha y expectativas previas a cada anuncio.
+La reversión de SOFR toca el límite inferior con estos datos y plazos.
+
 ## Origen de los datos
 
 | Columnas del CSV | Fuente y uso |
