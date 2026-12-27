@@ -26,6 +26,54 @@
 
 Los factores sintéticos usan la semilla 20261227. El constructor emite `RedundantQuoteWarning` por cinco XCCY de hasta 1Y cuyos pilares ya cubren los forwards. Se verificó el valor presente de los 73 instrumentos de cada cierre, incluidos esos cinco.
 
+## Cargar cotizaciones por instrumento y plazo
+
+[quote_conventions.json](quote_conventions.json) contiene las 73 combinaciones de instrumento y plazo del histórico. Cada entrada tiene las convenciones comunes en `group_defaults` y los campos específicos de cada plazo en `by_tenor`. Usa la clave exacta del plazo, por ejemplo `12M` para SOFR y `1Y` para ICP.
+
+| Instrumento | Plazos | Campo del valor (`value_path`) | Unidad de entrada (`value_unit`) |
+|---|---:|---|---|
+| `IRS_SOFR` | 29 | `fixed_leg.rate` | Tasa decimal Act/360, p. ej. 0.045 para 4,5 % |
+| `FWD_USDCLP` | 9 | `value` | Puntos que se suman al spot, en CLP por USD |
+| `XCCY_ICP_SOFR` | 18 | `pay_leg.spread_bps` | Puntos base sobre SOFR, p. ej. 9.5 para 9,5 pb |
+| `IRS_ICP` | 17 | `fixed_leg.rate` | Tasa decimal Act/360 |
+
+Para ICP y XCCY la frecuencia y el colateral cambian en 18M. Los XCCY hasta 1Y omiten `collateral_index`, que el cargador interpreta como `None`. Para construir los instrumentos FX y XCCY se necesita el spot USDCLP de la fecha en `Market`.
+
+Ejemplo con cuatro valores ilustrativos de un mismo cierre. El cargador combina los campos de las patas de cada plazo con los del grupo.
+
+```python
+import json
+from copy import deepcopy
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from market_checks.build_quotes import build_quotes
+
+conventions = json.loads(Path("dev_data/quote_conventions.json").read_text())
+levels = [
+    ("IRS_SOFR", "12M", 0.045),
+    ("FWD_USDCLP", "3M", 2.35),
+    ("XCCY_ICP_SOFR", "5Y", 9.5),
+    ("IRS_ICP", "2Y", 0.0512),
+]
+groups = {}
+for instrument, tenor, value in levels:
+    spec = conventions[instrument]
+    group = groups.setdefault(instrument, {**spec["group_defaults"], "quotes": []})
+    quote = deepcopy(spec["by_tenor"][tenor])
+    target = quote
+    for key in spec["value_path"][:-1]:
+        target = target[key]
+    target[spec["value_path"][-1]] = value
+    group["quotes"].append(quote)
+
+with TemporaryDirectory() as tmp:
+    path = Path(tmp) / "quotes.json"
+    path.write_text(json.dumps(list(groups.values())))
+    quotes = build_quotes(date(2024, 7, 8), path)
+```
+
 ## Cargar un cierre desde la raíz del repositorio
 
 ```python

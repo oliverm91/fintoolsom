@@ -1,0 +1,173 @@
+{
+  "IRS_SOFR": {
+    "value_path": ["fixed_leg", "rate"],
+    "value_unit": "decimal_rate",
+    "group_defaults": {
+      "group": "USD Fix-SOFR",
+      "quoteType": "IRSQuote",
+      "quoted_side": "RECEIVE",
+      "spot_lag": 2,
+      "term_adj_convention": "ModifiedFollowingConvention",
+      "term_calendar": "US",
+      "day_count_convention": "TF_Actual360",
+      "stub_first": true,
+      "long_stub": false,
+      "collateral_index": "SOFR",
+      "fixed_leg": {
+        "currency": "USD",
+        "interest_convention": "Linear"
+      },
+      "floating_leg": {
+        "index": "SOFR",
+        "spread_bps": 0.0
+      }
+    },
+    "by_tenor": {
+      "1W": {"term": {"value": 1, "unit": "W"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "2W": {"term": {"value": 2, "unit": "W"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "3W": {"term": {"value": 3, "unit": "W"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "1M": {"term": {"value": 1, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "2M": {"term": {"value": 2, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "3M": {"term": {"value": 3, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "4M": {"term": {"value": 4, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "5M": {"term": {"value": 5, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "6M": {"term": {"value": 6, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "7M": {"term": {"value": 7, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "8M": {"term": {"value": 8, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "9M": {"term": {"value": 9, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "10M": {"term": {"value": 10, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "12M": {"term": {"value": 12, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "18M": {"term": {"value": 18, "unit": "M"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "2Y": {"term": {"value": 2, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "3Y": {"term": {"value": 3, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "4Y": {"term": {"value": 4, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "5Y": {"term": {"value": 5, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "6Y": {"term": {"value": 6, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "7Y": {"term": {"value": 7, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "8Y": {"term": {"value": 8, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "9Y": {"term": {"value": 9, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "10Y": {"term": {"value": 10, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "12Y": {"term": {"value": 12, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "15Y": {"term": {"value": 15, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "20Y": {"term": {"value": 20, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "25Y": {"term": {"value": 25, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "30Y": {"term": {"value": 30, "unit": "Y"}, "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}}
+    }
+  },
+  "FWD_USDCLP": {
+    "value_path": ["value"],
+    "value_unit": "CLP_per_USD",
+    "group_defaults": {
+      "group": "USDCLP Forward Points",
+      "quoteType": "ForwardPointsQuote",
+      "spot_lag": 2,
+      "term_adj_convention": "ModifiedFollowingConvention",
+      "term_calendar": "CL",
+      "payment_lag": 1,
+      "is_buy": true,
+      "currency_pair": [
+        "USD",
+        "CLP"
+      ],
+      "points_divisor": 1,
+      "locality": "CL"
+    },
+    "by_tenor": {
+      "1W": {"term": {"value": 1, "unit": "W"}},
+      "2W": {"term": {"value": 2, "unit": "W"}},
+      "3W": {"term": {"value": 3, "unit": "W"}},
+      "1M": {"term": {"value": 1, "unit": "M"}},
+      "2M": {"term": {"value": 2, "unit": "M"}},
+      "3M": {"term": {"value": 3, "unit": "M"}},
+      "6M": {"term": {"value": 6, "unit": "M"}},
+      "9M": {"term": {"value": 9, "unit": "M"}},
+      "1Y": {"term": {"value": 1, "unit": "Y"}}
+    }
+  },
+  "XCCY_ICP_SOFR": {
+    "value_path": ["pay_leg", "spread_bps"],
+    "value_unit": "bps",
+    "group_defaults": {
+      "group": "USDCLP XCCY Basis ICP/SOFR",
+      "quoteType": "CrossCurrencyFloatFloatQuote",
+      "quoted_side": "RECEIVE",
+      "spot_lag": 2,
+      "term_adj_convention": "ModifiedFollowingConvention",
+      "term_calendar": "CL",
+      "day_count_convention": "TF_Actual360",
+      "stub_first": true,
+      "long_stub": false,
+      "receive_leg": {
+        "currency": "CLP",
+        "index": "ICP",
+        "spread_bps": 0.0
+      },
+      "pay_leg": {
+        "currency": "USD",
+        "index": "SOFR"
+      }
+    },
+    "by_tenor": {
+      "1M": {"term": {"value": 1, "unit": "M"}, "receive_leg": {"payment_frequency": "ANNUAL"}, "pay_leg": {"payment_frequency": "ANNUAL"}},
+      "3M": {"term": {"value": 3, "unit": "M"}, "receive_leg": {"payment_frequency": "ANNUAL"}, "pay_leg": {"payment_frequency": "ANNUAL"}},
+      "6M": {"term": {"value": 6, "unit": "M"}, "receive_leg": {"payment_frequency": "ANNUAL"}, "pay_leg": {"payment_frequency": "ANNUAL"}},
+      "9M": {"term": {"value": 9, "unit": "M"}, "receive_leg": {"payment_frequency": "ANNUAL"}, "pay_leg": {"payment_frequency": "ANNUAL"}},
+      "1Y": {"term": {"value": 1, "unit": "Y"}, "receive_leg": {"payment_frequency": "ANNUAL"}, "pay_leg": {"payment_frequency": "ANNUAL"}},
+      "18M": {"term": {"value": 18, "unit": "M"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "2Y": {"term": {"value": 2, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "3Y": {"term": {"value": 3, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "4Y": {"term": {"value": 4, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "5Y": {"term": {"value": 5, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "6Y": {"term": {"value": 6, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "7Y": {"term": {"value": 7, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "8Y": {"term": {"value": 8, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "9Y": {"term": {"value": 9, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "10Y": {"term": {"value": 10, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "12Y": {"term": {"value": 12, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "15Y": {"term": {"value": 15, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "20Y": {"term": {"value": 20, "unit": "Y"}, "collateral_index": "SOFR", "receive_leg": {"payment_frequency": "SEMIANNUAL"}, "pay_leg": {"payment_frequency": "SEMIANNUAL"}}
+    }
+  },
+  "IRS_ICP": {
+    "value_path": ["fixed_leg", "rate"],
+    "value_unit": "decimal_rate",
+    "group_defaults": {
+      "group": "CLP Fix-ICP",
+      "quoteType": "IRSQuote",
+      "quoted_side": "RECEIVE",
+      "spot_lag": 2,
+      "term_adj_convention": "ModifiedFollowingConvention",
+      "term_calendar": "CL",
+      "day_count_convention": "TF_Actual360",
+      "stub_first": true,
+      "long_stub": false,
+      "fixed_leg": {
+        "currency": "CLP",
+        "interest_convention": "Linear"
+      },
+      "floating_leg": {
+        "index": "ICP",
+        "spread_bps": 0.0
+      }
+    },
+    "by_tenor": {
+      "3M": {"term": {"value": 3, "unit": "M"}, "collateral_index": "ICP", "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "6M": {"term": {"value": 6, "unit": "M"}, "collateral_index": "ICP", "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "9M": {"term": {"value": 9, "unit": "M"}, "collateral_index": "ICP", "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "1Y": {"term": {"value": 1, "unit": "Y"}, "collateral_index": "ICP", "fixed_leg": {"payment_frequency": "ANNUAL"}, "floating_leg": {"payment_frequency": "ANNUAL"}},
+      "18M": {"term": {"value": 18, "unit": "M"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "2Y": {"term": {"value": 2, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "3Y": {"term": {"value": 3, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "4Y": {"term": {"value": 4, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "5Y": {"term": {"value": 5, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "6Y": {"term": {"value": 6, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "7Y": {"term": {"value": 7, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "8Y": {"term": {"value": 8, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "9Y": {"term": {"value": 9, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "10Y": {"term": {"value": 10, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "12Y": {"term": {"value": 12, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "15Y": {"term": {"value": 15, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}},
+      "20Y": {"term": {"value": 20, "unit": "Y"}, "collateral_index": "SOFR", "fixed_leg": {"payment_frequency": "SEMIANNUAL"}, "floating_leg": {"payment_frequency": "SEMIANNUAL"}}
+    }
+  }
+}
