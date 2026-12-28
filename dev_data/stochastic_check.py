@@ -35,7 +35,7 @@ UFCLP = CurrencyPair(Currency.CLF, Currency.CLP)
 
 
 def history_with_uf_proxy():
-    markets = build_markets()
+    markets = build_markets(full_icp_history=False)
     tenors = np.array([1, 2, 3, 4, 5, 10])
     with OBSERVATIONS.open(encoding="utf-8", newline="") as source:
         for row in csv.DictReader(source):

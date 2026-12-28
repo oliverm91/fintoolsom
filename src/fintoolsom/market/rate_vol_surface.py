@@ -24,25 +24,26 @@ if TYPE_CHECKING:
 
 def _interp_total_variance(
     expiries: Sequence[float],
-    vols: Sequence[float],
+    vols: Sequence[float | np.ndarray],
     target_expiry: float,
-) -> float:
+) -> float | np.ndarray:
     """Linearly interpolate total variance ``vol^2 * T`` in ``T`` (flat outside)."""
     t = float(target_expiry)
     if t <= 0.0:
-        return float(vols[0])
+        return vols[0]
     exps = np.asarray(expiries, float)
-    vs = np.asarray(vols, float)
     if t <= exps[0]:
-        return float(vs[0])
+        return vols[0]
     if t >= exps[-1]:
-        return float(vs[-1])
+        return vols[-1]
     i = int(np.searchsorted(exps, t, side="right")) - 1
     t0, t1 = exps[i], exps[i + 1]
-    w0 = vs[i] ** 2 * t0
-    w1 = vs[i + 1] ** 2 * t1
+    v0, v1 = vols[i], vols[i + 1]
+    w0 = v0 * v0 * t0
+    w1 = v1 * v1 * t1
     w = w0 + (t - t0) / (t1 - t0) * (w1 - w0)
-    return float(np.sqrt(max(w, 1e-16) / t))
+    res = np.sqrt(np.maximum(w, 1e-16) / t)
+    return float(res) if np.ndim(res) == 0 else res
 
 
 def _fit_slice(
@@ -105,22 +106,25 @@ class _CapletSlice:
 
     def vol_at(
         self,
-        strike: float | None,
-        forward: float | None,
+        strike: float | np.ndarray | None,
+        forward: float | np.ndarray | None,
         vol_type: RateVolType,
         native_type: RateVolType,
         shift: float,
-    ) -> float:
-        f = self.forward if forward is None else float(forward)
-        k = f if strike is None else float(strike)
+    ) -> float | np.ndarray:
+        f = self.forward if forward is None else forward
+        k = f if strike is None else strike
         if self.sabr is not None:
-            # Evaluate at the same strike offset relative to the slice's anchor forward
-            # when interpolating across tenors, or directly if forward matches.
-            return self.sabr.implied_vol(self.forward, self.forward + (k - f), self.expiry, vol_type)
+            return self.sabr.implied_vol(
+                self.forward, self.forward + (k - f), self.expiry, vol_type
+            )
         if len(self.strikes) == 1 or vol_type != native_type:
+            if np.ndim(f) > 0 or np.ndim(k) > 0:
+                return np.full(np.broadcast_shapes(np.shape(f), np.shape(k)), self.atm_vol)
             return self.atm_vol
         interp = PchipInterpolator(self.strikes, self.vols, extrapolate=True)
-        return float(max(interp(self.forward + (k - f)), 1e-8))
+        out = np.maximum(interp(self.forward + (k - f)), 1e-8)
+        return float(out) if np.ndim(out) == 0 else out
 
 
 class CapFloorVolSurface:
@@ -494,17 +498,17 @@ class SwaptionVolCube:
         self,
         expiry: float,
         swap_tenor: float,
-        strike: float | None = None,
-        forward: float | None = None,
+        strike: float | np.ndarray | None = None,
+        forward: float | np.ndarray | None = None,
         *,
         vol_type: RateVolType | str | None = None,
-    ) -> float:
+    ) -> float | np.ndarray:
         """Interpolated swaption volatility at ``(expiry, swap_tenor, strike)``."""
         vt = self.vol_type if vol_type is None else RateVolType(vol_type)
         if strike is None or forward is None:
             spread = 0.0
         else:
-            spread = float(strike) - float(forward)
+            spread = strike - forward
 
         ten = float(swap_tenor)
         if ten <= self.tenors[0]:
@@ -516,7 +520,8 @@ class SwaptionVolCube:
         v0 = self._vol_at_tenor(expiry, t0, spread, vt)
         v1 = self._vol_at_tenor(expiry, t1, spread, vt)
         w = (ten - t0) / (t1 - t0)
-        return float((1.0 - w) * v0 + w * v1)
+        res = (1.0 - w) * v0 + w * v1
+        return float(res) if np.ndim(res) == 0 else res
 
     def get_aged_cube(self, elapsed_days: int) -> SwaptionVolCube:
         """Roll the cube forward by ``elapsed_days`` via forward total variance."""

@@ -6,6 +6,7 @@ Time is in years and rates in decimals.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Sequence
 
 import numpy as np
@@ -131,6 +132,11 @@ def check_parameters(**parameters):
 
 def B(a, t):
     """Integral of exp(-a s) from 0 to t, including the zero-speed limit."""
+    if isinstance(a, (int, float, np.floating)) and isinstance(
+        t, (int, float, np.floating)
+    ):
+        af, tf = float(a), float(t)
+        return tf if af == 0.0 else -math.expm1(-af * tf) / af
     a, t = np.broadcast_arrays(np.asarray(a, float), np.asarray(t, float))
     return np.divide(-np.expm1(-a * t), a, out=t.copy(), where=a != 0)
 
@@ -142,7 +148,18 @@ def _B_integral(a: float, t: float) -> float:
         return 0.5 * t * t
     if abs(a * t) < 1e-3:
         return t * t * (0.5 - a * t / 6.0 + (a * t) ** 2 / 24.0)
-    return (t - float(B(a, t))) / a
+    return (t - (-math.expm1(-a * t) / a)) / a
+
+
+def _B_integral_vec(a: float, t: np.ndarray) -> np.ndarray:
+    """Vectorized integral of B(a, s) ds from 0 to t."""
+    a = float(a)
+    t = np.asarray(t, float)
+    if a == 0.0:
+        return 0.5 * t * t
+    series = t * t * (0.5 - a * t / 6.0 + (a * t) ** 2 / 24.0)
+    exact = (t + np.expm1(-a * t) / a) / a
+    return np.where(np.abs(a * t) < 1e-3, series, exact)
 
 
 def _xi_kernel(a: float, b: float, dt: float) -> float:
@@ -198,6 +215,23 @@ def factor_covariance_interval(
 def integral_covariance(a, b, t):
     """Integral of B(a,s) B(b,s) ds, evaluated by a series near zero."""
     a, b = sorted((float(a), float(b)))
+    if isinstance(t, (int, float, np.floating)):
+        tf = float(t)
+        if b == 0.0:
+            return tf**3 / 3.0
+        if b * tf < 1e-3:
+            return tf**3 * (
+                1.0 / 3.0
+                - (a + b) * tf / 8.0
+                + ((a * a + b * b) / 30.0 + a * b / 20.0) * tf * tf
+            )
+        if a == 0.0:
+            bb = -math.expm1(-b * tf) / b
+            return tf * tf / (2.0 * b) - (bb - tf * math.exp(-b * tf)) / (b * b)
+        ba = -math.expm1(-a * tf) / a
+        bb = -math.expm1(-b * tf) / b
+        bab = -math.expm1(-(a + b) * tf) / (a + b)
+        return (tf - ba - bb + bab) / (a * b)
     t = np.asarray(t, float)
     if b == 0:
         return t**3 / 3
@@ -247,11 +281,22 @@ def integral_covariance_interval(
 
 
 def integral_variance(speeds, covariance, t):
-    return sum(
-        covariance[i, j] * integral_covariance(a, b, t)
-        for i, a in enumerate(speeds)
-        for j, b in enumerate(speeds)
-    )
+    n = len(speeds)
+    if n == 0:
+        return 0.0 if isinstance(t, (int, float, np.floating)) else np.zeros_like(np.asarray(t, float))
+    if n == 1:
+        a0 = float(speeds[0])
+        return covariance[0, 0] * integral_covariance(a0, a0, t)
+    total = 0.0
+    for i in range(n):
+        ai = float(speeds[i])
+        total = total + covariance[i, i] * integral_covariance(ai, ai, t)
+        for j in range(i + 1, n):
+            aj = float(speeds[j])
+            c = covariance[i, j]
+            if c != 0.0:
+                total = total + (2.0 * c) * integral_covariance(ai, aj, t)
+    return total
 
 
 def integral_variance_interval(
@@ -276,19 +321,72 @@ def integral_variance_interval(
         dt = u1 - u0
         sk = t1 - u1
         cov = corr * np.outer(sig, sig)
-        b_s = B(speeds, sk)
-        e_s = np.exp(-speeds * sk)
-        j1 = np.array([_B_integral(a, dt) for a in speeds], dtype=float)
-        for i, a in enumerate(speeds):
-            for j, b in enumerate(speeds):
+        b_s = [B(float(a), sk) for a in speeds]
+        e_s = [math.exp(-float(a) * sk) for a in speeds]
+        j1 = [_B_integral(float(a), dt) for a in speeds]
+        for i in range(n):
+            ai = float(speeds[i])
+            for j in range(i, n):
+                aj = float(speeds[j])
                 part = (
                     b_s[i] * b_s[j] * dt
                     + b_s[i] * e_s[j] * j1[j]
                     + b_s[j] * e_s[i] * j1[i]
-                    + e_s[i] * e_s[j] * float(integral_covariance(a, b, dt))
+                    + e_s[i] * e_s[j] * integral_covariance(ai, aj, dt)
                 )
-                total += cov[i, j] * part
+                w = cov[i, j] if i == j else 2.0 * cov[i, j]
+                total += w * part
     return float(total)
+
+
+def integral_variance_interval_vec(
+    speeds,
+    vols: Sequence[VolParam],
+    correlation,
+    t0: float,
+    t1: np.ndarray,
+) -> np.ndarray:
+    """Vectorized exact variance of ``sum_i int_{t0}^{T} x_i(u) du`` for array ``T``."""
+    speeds = np.asarray(speeds, float)
+    corr = np.asarray(correlation, float)
+    t1_arr = np.asarray(t1, float)
+    out = np.zeros_like(t1_arr, dtype=float)
+    n = len(speeds)
+    if n == 0 or t1_arr.size == 0:
+        return out
+    t0 = float(t0)
+    t_max = float(np.max(t1_arr))
+    if t_max <= t0:
+        return out
+    segs = vol_segments(vols, t0, t_max)
+    if len(segs) == 1:
+        _, _, sig = segs[0]
+        return np.asarray(
+            integral_variance(speeds, corr * np.outer(sig, sig), np.maximum(t1_arr - t0, 0.0)),
+            dtype=float,
+        )
+    for u0, u1, sig in segs:
+        du = np.clip(t1_arr - u0, 0.0, u1 - u0)
+        if not np.any(du > 0.0):
+            continue
+        sk = np.maximum(t1_arr - u1, 0.0)
+        cov = corr * np.outer(sig, sig)
+        b_s = [B(float(a), sk) for a in speeds]
+        e_s = [np.exp(-float(a) * sk) for a in speeds]
+        j1 = [_B_integral_vec(float(a), du) for a in speeds]
+        for i in range(n):
+            ai = float(speeds[i])
+            for j in range(i, n):
+                aj = float(speeds[j])
+                part = (
+                    b_s[i] * b_s[j] * du
+                    + b_s[i] * e_s[j] * j1[j]
+                    + b_s[j] * e_s[i] * j1[i]
+                    + e_s[i] * e_s[j] * integral_covariance(ai, aj, du)
+                )
+                w = cov[i, j] if i == j else 2.0 * cov[i, j]
+                out += w * part
+    return out
 
 
 def joint_covariance(speeds, covariance, dt):

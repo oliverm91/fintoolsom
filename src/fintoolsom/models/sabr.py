@@ -207,6 +207,15 @@ def _x_of_z(z: float, rho: float) -> float:
     return z / math.log(arg)
 
 
+def _x_of_z_vec(z: np.ndarray, rho: float) -> np.ndarray:
+    rad = np.sqrt(np.maximum(1.0 - 2.0 * rho * z + z * z, 1e-16))
+    arg = (rad + z - rho) / (1.0 - rho)
+    valid = (np.abs(z) >= 1e-7) & (arg > 0.0)
+    out = np.ones_like(z, dtype=float)
+    out[valid] = z[valid] / np.log(arg[valid])
+    return out
+
+
 @dataclass(frozen=True)
 class SABRGreeks:
     price: float
@@ -345,16 +354,45 @@ class SABRModel:
         if arr.ndim == 0:
             k = self._safe_strike(forward, float(arr), expiry, RateVolType.NORMAL) if safe_wings else float(arr)
             return self._raw_normal_vol(forward, k, expiry)
-        return np.array(
-            [
-                self._raw_normal_vol(
-                    forward,
-                    self._safe_strike(forward, float(k), expiry, RateVolType.NORMAL) if safe_wings else float(k),
-                    expiry,
-                )
-                for k in arr.ravel()
-            ]
-        ).reshape(arr.shape)
+        if expiry < 0:
+            raise ValueError("Expiry must be non-negative")
+        ks = arr
+        if safe_wings and expiry > 0:
+            atm_n = self._raw_normal_vol(forward, forward, expiry)
+            max_dev = 6.0 * atm_n * math.sqrt(max(expiry, 1e-4))
+            lo = forward - max_dev
+            if self.beta > 0.0:
+                lo = max(lo, -self.shift + 1e-5)
+            ks = np.clip(ks, lo, forward + max_dev)
+        a, b, r, v = self.alpha, self.beta, self.rho, self.nu
+        f = forward + self.shift
+        k = ks + self.shift
+        corr3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
+        if b == 0.0:
+            zeta = (v / a) * (f - k)
+            z_over_x = _x_of_z_vec(zeta, r)
+            return np.maximum(a * z_over_x * (1.0 + corr3 * expiry), 1e-10)
+        if f <= 0 or np.any(k <= 0):
+            raise ValueError("Shifted forward and strike must be strictly positive for beta > 0")
+        one_minus_b = 1.0 - b
+        atm_mask = np.abs(f - k) < 1e-12 * max(1.0, abs(f))
+        f_mid = 0.5 * (f + k)
+        if abs(one_minus_b) < 1e-10:
+            log_fk = np.log(f / np.where(atm_mask, f, k))
+            zeta = (v / a) * log_fk
+            base_vol = np.where(atm_mask, a * f, a * (f - k) / np.where(atm_mask, 1.0, log_fk))
+        else:
+            diff_pow = f**one_minus_b - k**one_minus_b
+            zeta = (v / a) * diff_pow / one_minus_b
+            base_vol = np.where(
+                atm_mask,
+                a * (f**b),
+                a * one_minus_b * (f - k) / np.where(atm_mask, 1.0, diff_pow),
+            )
+        z_over_x = _x_of_z_vec(zeta, r)
+        corr1 = (-b * (2.0 - b) / 24.0) * (a**2) / (f_mid ** (2.0 * one_minus_b))
+        corr2 = 0.25 * r * b * v * a / (f_mid**one_minus_b)
+        return np.maximum(base_vol * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
 
     def black_vol(
         self, forward: float, strike: float | np.ndarray, expiry: float, *, safe_wings: bool = True
@@ -364,16 +402,38 @@ class SABRModel:
         if arr.ndim == 0:
             k = self._safe_strike(forward, float(arr), expiry, RateVolType.SHIFTED_BLACK) if safe_wings else float(arr)
             return self._raw_black_vol(forward, k, expiry)
-        return np.array(
-            [
-                self._raw_black_vol(
-                    forward,
-                    self._safe_strike(forward, float(k), expiry, RateVolType.SHIFTED_BLACK) if safe_wings else float(k),
-                    expiry,
-                )
-                for k in arr.ravel()
-            ]
-        ).reshape(arr.shape)
+        if expiry < 0:
+            raise ValueError("Expiry must be non-negative")
+        ks = arr
+        if safe_wings and expiry > 0:
+            atm_n = self._raw_normal_vol(forward, forward, expiry)
+            max_dev = 6.0 * atm_n * math.sqrt(max(expiry, 1e-4))
+            lo = max(forward - max_dev, -self.shift + 1e-5)
+            ks = np.clip(ks, lo, forward + max_dev)
+        a, b, r, v = self.alpha, self.beta, self.rho, self.nu
+        f = forward + self.shift
+        k = ks + self.shift
+        if f <= 0 or np.any(k <= 0):
+            raise ValueError("Shifted forward and strike must be strictly positive")
+        one_minus_b = 1.0 - b
+        fk = f * k
+        fk_pow = fk ** (0.5 * one_minus_b)
+        log_fk = np.log(f / k)
+        if abs(one_minus_b) < 1e-10:
+            z = (v / a) * log_fk
+        else:
+            z = (v / a) * (f**one_minus_b - k**one_minus_b) / one_minus_b
+        z_over_x = _x_of_z_vec(z, r)
+        denom_log = (
+            1.0
+            + (one_minus_b**2 / 24.0) * (log_fk**2)
+            + (one_minus_b**4 / 1920.0) * (log_fk**4)
+        )
+        prefix = a / (fk_pow * denom_log)
+        corr1 = (one_minus_b**2 / 24.0) * (a**2) / (fk**one_minus_b)
+        corr2 = 0.25 * r * b * v * a / fk_pow
+        corr3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
+        return np.maximum(prefix * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
 
     def implied_vol(
         self,

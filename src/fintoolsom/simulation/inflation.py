@@ -117,7 +117,7 @@ class UFPaths:
             offset + B(self.model.expectations.a, tau) * state + adj
         )
 
-    def step(self, day, state, integral, rng):
+    def step(self, day, state, integral, rng, *, store: bool = True):
         self.offset = self.offset + integral
         if day in self.releases:
             sigma = self.model.surprise_sigma
@@ -126,7 +126,8 @@ class UFPaths:
             self.levels[day] = np.round(
                 self._forward(day, [end], state, self.offset), 2
             )
-        self.offsets[day] = self.offset
+        if store:
+            self.offsets[day] = self.offset
 
     def populate(self, scenario, path, state):
         day = scenario.t

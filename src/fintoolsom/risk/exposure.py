@@ -124,14 +124,25 @@ class ExposureCalculator:
         negative = np.zeros_like(positive)
         used = set()
         ledgers = []
+        id_to_col = {k: i for i, k in enumerate(valuation.ids)}
         for group in sets:
             if used.intersection(group.trade_ids):
                 raise ValueError("Overlapping netting sets")
             used.update(group.trade_ids)
-            v = valuation.values(group.trade_ids)
-            if group.close_out_netting:
-                v = v.sum(axis=2, keepdims=True)
+            cols = [id_to_col[k] for k in group.trade_ids]
             csa = group.csa
+            if not group.close_out_netting and csa is None:
+                # Accumulate directly column-by-column without copying a 3D slice.
+                for col in cols:
+                    m = valuation.mtm[:, :, col]
+                    positive += np.maximum(m, 0.0)
+                    negative += np.minimum(m, 0.0)
+                continue
+
+            # Netting set (or single-trade CSA): collapse into 2D (D, N) directly.
+            net = np.zeros_like(valuation.discounts)
+            for col in cols:
+                net += valuation.mtm[:, :, col]
             if csa:
                 df = valuation.cash_discounts
                 fx = 1.0
@@ -141,7 +152,7 @@ class ExposureCalculator:
                         simulation is None
                         or (simulation.initial_market.t, *simulation.dates)
                         != valuation.dates
-                        or simulation.n_paths != v.shape[1]
+                        or simulation.n_paths != net.shape[1]
                     ):
                         raise ValueError(
                             "Supply matching simulation for CSA currency/index"
@@ -155,7 +166,7 @@ class ExposureCalculator:
                     if getattr(key, "currency", ccy) != ccy:
                         raise ValueError("CSA index currency mismatch")
                     df = np.vstack(
-                        [np.ones(v.shape[1])]
+                        [np.ones(net.shape[1])]
                         + [simulation.discounts[key][d] for d in simulation.dates]
                     )
 
@@ -165,21 +176,21 @@ class ExposureCalculator:
                         pair = CurrencyPair(currency, funding.currency)
                         initial = simulation.initial_market.get_cash_fx_rate(pair).value
                         return np.vstack(
-                            [np.full(v.shape[1], initial)]
+                            [np.full(net.shape[1], initial)]
                             + [simulation.cash_fx[pair][d] for d in simulation.dates]
                         )
 
                     fx = spots(ccy) / spots(valuation.currency)
                 ledger = CollateralSimulator.simulate(
-                    csa, valuation.dates, v[:, :, 0], df, fx=fx
+                    csa, valuation.dates, net, df, fx=fx
                 )
                 ledgers.append(ledger)
-                v = v - ledger.effective[:, :, None]
+                net = net - ledger.effective
                 if csa.mpor_days:
                     # Include contractual payments missed between default and closeout.
-                    cash = valuation.flows[
-                        :, :, [valuation.ids.index(k) for k in group.trade_ids]
-                    ].sum(axis=2)
+                    cash = np.zeros_like(net)
+                    for col in cols:
+                        cash += valuation.flows[:, :, col]
                     cumulative = np.cumsum(cash * valuation.cash_discounts, axis=0)
                     for i, d in enumerate(valuation.dates):
                         cutoff = csa.shift(d, -csa.mpor_days)
@@ -187,11 +198,11 @@ class ExposureCalculator:
                             0,
                             np.searchsorted(valuation.dates, cutoff, side="right") - 1,
                         )
-                        v[i, :, 0] += (
+                        net[i] += (
                             cumulative[i] - cumulative[j]
                         ) / valuation.cash_discounts[i]
-            positive += np.maximum(v, 0).sum(axis=2)
-            negative += np.minimum(v, 0).sum(axis=2)
+            positive += np.maximum(net, 0.0)
+            negative += np.minimum(net, 0.0)
         if not used:
             raise ValueError("No trades assigned")
         return ExposureProfile(

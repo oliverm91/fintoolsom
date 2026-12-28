@@ -249,7 +249,12 @@ class _Dynamics:
             integral = state * b + di * self.sigma + drift_weight * self.drift
             fx_shocks = dw * self.sigma
         else:
-            key = (round(t, 10), round(end, 10))
+            segs = vol_segments(self.vols, t, end)
+            if len(segs) == 1:
+                sig0 = tuple(segs[0][2].tolist())
+                key = ("seg", sig0, round(dt, 12))
+            else:
+                key = ("span", round(t, 10), round(end, 10))
             if key not in roots:
                 roots[key] = covariance_root(
                     joint_covariance_interval(
@@ -261,7 +266,7 @@ class _Dynamics:
             drift_x = np.zeros(n, dtype=float)
             drift_int = np.zeros(n, dtype=float)
             if self._quanto_links:
-                for u0, u1, sig in vol_segments(self.vols, t, end):
+                for u0, u1, sig in segs:
                     du = u1 - u0
                     sk = end - u1
                     for i, k_fx in self._quanto_links:
@@ -466,24 +471,55 @@ class Simulation:
         return market
 
 
+def _simulate_block_worker(args):
+    models, market, dates, count, seed, kwargs = args
+    return MarketSimulator(models).simulate(market, dates, count, seed=seed, **kwargs)
+
+
 class MarketSimulator:
     def __init__(self, models: ModelSet):
         self.models = models
 
     def simulate_blocks(
-        self, market, dates, n_paths, *, block_size=1024, seed=None, **kwargs
+        self,
+        market,
+        dates,
+        n_paths,
+        *,
+        block_size=1024,
+        seed=None,
+        n_workers: int = 1,
+        **kwargs,
     ):
-        """Yield independent chunks using reproducible spawned random streams."""
+        """Yield independent chunks using reproducible spawned random streams.
+
+        Set ``n_workers > 1`` to evaluate independent path blocks across a
+        :class:`concurrent.futures.ProcessPoolExecutor`.
+        """
         if min(n_paths, block_size) <= 0:
             raise ValueError("Positive path counts required")
         sequence = np.random.SeedSequence(seed)
         dates = tuple(dates)
-        for offset in range(0, n_paths, block_size):
+        chunks = [
+            (min(block_size, n_paths - offset), sequence.spawn(1)[0])
+            for offset in range(0, n_paths, block_size)
+        ]
+        if n_workers > 1 and len(chunks) > 1:
+            from concurrent.futures import ProcessPoolExecutor
+
+            tasks = [
+                (self.models, market, dates, count, sub_seed, kwargs)
+                for count, sub_seed in chunks
+            ]
+            with ProcessPoolExecutor(max_workers=min(n_workers, len(chunks))) as pool:
+                yield from pool.map(_simulate_block_worker, tasks)
+            return
+        for count, sub_seed in chunks:
             yield self.simulate(
                 market,
                 dates,
-                min(block_size, n_paths - offset),
-                seed=sequence.spawn(1)[0],
+                count,
+                seed=sub_seed,
                 **kwargs,
             )
 
@@ -543,16 +579,41 @@ class MarketSimulator:
                     )
                 )
             )
+        # Precompute shift integrals for all shifted Gaussian curves on the grid
+        # in one vectorized pass, eliminating redundant per-step variance(0, t) work.
+        grid_times = np.array(
+            [0.0] + [(d - market.t).days / DAY_BASE for d in grid], dtype=float
+        )
+        precomputed_shifts = {}
+        for k, c in dynamics.curves.items():
+            m = c.model
+            if isinstance(m, GaussianModel) and m.shifted:
+                log_dfs = np.log(m.get_df(grid_times))
+                var0 = np.asarray(m.variance(grid_times), dtype=float)
+                precomputed_shifts[k] = (
+                    (log_dfs[:-1] - log_dfs[1:]) + 0.5 * (var0[1:] - var0[:-1])
+                )
         previous = market.t
         roots = {}
-        for day in grid:
+        for step_idx, day in enumerate(grid):
             dt = (day - previous).days / DAY_BASE
-            t = (previous - market.t).days / DAY_BASE
-            end = (day - market.t).days / DAY_BASE
+            t = float(grid_times[step_idx])
+            end = float(grid_times[step_idx + 1])
             state, integral, fx_shocks = dynamics.step(state, t, end, rng, roots)
-            rates = {
-                k: c.integral(t, end, integral) for k, c in dynamics.curves.items()
-            }
+            rates = {}
+            for k, c in dynamics.curves.items():
+                if k in precomputed_shifts:
+                    if len(c.indices):
+                        rates[k] = (
+                            float(precomputed_shifts[k][step_idx])
+                            + integral[:, c.indices] @ c.signs
+                        )
+                    else:
+                        rates[k] = np.full(
+                            n_paths, float(precomputed_shifts[k][step_idx])
+                        )
+                else:
+                    rates[k] = c.integral(t, end, integral)
             for k, v in rates.items():
                 log_df[k] -= v
             for p, fx in dynamics.fx.items():
@@ -573,7 +634,9 @@ class MarketSimulator:
                 )
             if dynamics.uf:
                 i = dynamics.uf_index
-                dynamics.uf.step(day, state[:, i], integral[:, i], rng)
+                dynamics.uf.step(
+                    day, state[:, i], integral[:, i], rng, store=(day in requested)
+                )
             if day in requested:
                 result.states[day] = state
                 for k, v in log_df.items():

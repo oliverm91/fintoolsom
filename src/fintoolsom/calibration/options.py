@@ -32,6 +32,9 @@ from ..models.short_rate import CIR, black_price
 from ..rates import DAY_BASE
 
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
+_GH40_NODES, _GH40_WEIGHTS = roots_hermitenorm(40)
+_GH40_WEIGHTS = _GH40_WEIGHTS / math.sqrt(2.0 * math.pi)
+_DF_CACHE: dict[tuple[int, tuple[float, ...]], np.ndarray] = {}
 
 
 def _as_term(tenor: Term | float, index) -> Term:
@@ -538,14 +541,30 @@ class Swaption:
         cash[-1] += b[-1]
         return scale, cash / scale
 
+    @staticmethod
+    def _cached_dfs(model, times_tuple: tuple[float, ...], times_arr: np.ndarray):
+        curve = getattr(model, "curve", None)
+        if getattr(model, "shifted", False) and curve is not None:
+            key = (id(curve), times_tuple)
+            dfs = _DF_CACHE.get(key)
+            if dfs is None:
+                if len(_DF_CACHE) > 2048:
+                    _DF_CACHE.clear()
+                dfs = np.asarray(model.get_df(times_arr), dtype=float)
+                _DF_CACHE[key] = dfs
+            return float(dfs[0]), dfs[1:]
+        return float(model.get_df(times_arr[0])), np.asarray(
+            model.get_df(times_arr[1:]), dtype=float
+        )
+
     def value(self, model):
         ts, accruals = _schedule(self.times, self.accruals)
         if self.strike < 0:
             raise ValueError("Coupon decomposition requires non-negative strike")
         t, ends = ts[0], ts[1:]
         scale, cash = self._effective_cash_flows(accruals)
-        df = model.get_df(t)
-        parity = scale * (df - cash @ model.get_df(ends))
+        df, df_ends = self._cached_dfs(model, self.times, ts)
+        parity = scale * (df - float(cash @ df_ends))
         if isinstance(model, CIR):
             # Jamshidian decomposition at the unique par state.
             def excess(x):
@@ -564,7 +583,7 @@ class Swaption:
                     for c, u, k in zip(cash, ends, strikes)
                 )
         else:
-            put = scale * df * self._gaussian_put(model, t, ends, cash)
+            put = scale * df * self._gaussian_put(model, t, ends, cash, df, df_ends)
         return float(put if self.payer else put - parity)
 
     def implied_vol_from_price(
@@ -693,40 +712,85 @@ class Swaption:
         )
 
     @staticmethod
-    def _gaussian_put(model, t, ends, cash):
+    def _gaussian_put(model, t, ends, cash, df=None, df_ends=None):
         # Under the expiry-forward measure each bond has known lognormal mean.
         cov = model.factor_cov(0.0, t)
         loads = B(model.speeds, (ends - t)[:, None])
-        means = cash * model.get_df(ends) / model.get_df(t)
+        if df is None or df_ends is None:
+            df = float(model.get_df(t))
+            df_ends = np.asarray(model.get_df(ends), dtype=float)
+        means = cash * (df_ends / df)
         if not np.any(cov):
-            return max(1 - means.sum(), 0.0)
+            return max(1.0 - float(means.sum()), 0.0)
         # Condition on the second factor, integrate the first analytically.
         if len(cov) == 2 and cov[0, 0] == 0:
             loads = loads[:, 1:]
             cov = cov[1:, 1:]
         if len(cov) == 2 and cov[1, 1] > 0:
             conditional = max(0.0, cov[0, 0] - cov[0, 1] ** 2 / cov[1, 1])
-            beta = loads @ cov[:, 1] / np.sqrt(cov[1, 1])
-            nodes, weights = roots_hermitenorm(40)
-            weights /= np.sqrt(2 * np.pi)
+            beta = loads @ cov[:, 1] / math.sqrt(cov[1, 1])
+            nodes, weights = _GH40_NODES, _GH40_WEIGHTS
         else:
             conditional = cov[0, 0]
-            beta = 0.0
-            nodes, weights = [0.0], [1.0]
-        alpha = loads[:, 0] * np.sqrt(conditional)
-        result = 0.0
-        for z, w in zip(nodes, weights):
-            prices = means * np.exp(-beta * z - 0.5 * beta**2)
+            beta = np.zeros(len(ends), dtype=float)
+            nodes = np.array([0.0], dtype=float)
+            weights = np.array([1.0], dtype=float)
+        alpha = loads[:, 0] * math.sqrt(conditional)
+        half_a2 = 0.5 * (alpha * alpha)
 
-            def excess(x):
-                return prices @ np.exp(-alpha * x - 0.5 * alpha**2) - 1
+        # Vectorized across all Gauss-Hermite nodes simultaneously: shape (K, M).
+        prices = means[None, :] * np.exp(
+            -nodes[:, None] * beta[None, :] - 0.5 * (beta[None, :] ** 2)
+        )
+        g_lo = (prices * np.exp(12.0 * alpha[None, :] - half_a2[None, :])).sum(axis=1) - 1.0
+        g_hi = (prices * np.exp(-12.0 * alpha[None, :] - half_a2[None, :])).sum(axis=1) - 1.0
 
-            if excess(-12) <= 0:
-                value = 1 - prices.sum()
-            elif excess(12) >= 0:
-                value = 0.0
-            else:
-                boundary = brentq(excess, -12, 12)
-                value = ndtr(-boundary) - prices @ ndtr(-boundary - alpha)
-            result += w * value
-        return result
+        values = np.zeros(len(nodes), dtype=float)
+        always_in = g_lo <= 0.0
+        if np.any(always_in):
+            values[always_in] = 1.0 - prices[always_in].sum(axis=1)
+        active = (~always_in) & (g_hi < 0.0)
+        if np.any(active):
+            p_act = prices[active]
+            lo = np.full(p_act.shape[0], -12.0, dtype=float)
+            hi = np.full(p_act.shape[0], 12.0, dtype=float)
+            x = np.zeros(p_act.shape[0], dtype=float)
+            a_row = alpha[None, :]
+            h_row = half_a2[None, :]
+            # Safeguarded log-space Newton-Raphson on log(sum_j p_j exp(-a_j x - a_j^2/2)) = 0.
+            for _ in range(15):
+                terms = p_act * np.exp(-x[:, None] * a_row - h_row)
+                s_val = terms.sum(axis=1)
+                err = s_val - 1.0
+                if np.max(np.abs(err)) < 1e-12:
+                    break
+                lo = np.where(err > 0.0, x, lo)
+                hi = np.where(err < 0.0, x, hi)
+                d_val = (terms * a_row).sum(axis=1)
+                pos_s = (s_val > 0.0) & (d_val > 1e-30)
+                step = np.where(
+                    pos_s,
+                    s_val * np.log(np.maximum(s_val, 1e-300)) / np.where(pos_s, d_val, 1.0),
+                    0.0,
+                )
+                x_new = x + step
+                out_of_bracket = (~pos_s) | (x_new <= lo) | (x_new >= hi)
+                x = np.where(out_of_bracket, 0.5 * (lo + hi), x_new)
+            # Scalar brentq fallback only for any non-converged edge case
+            rem_err = np.abs(
+                (p_act * np.exp(-x[:, None] * a_row - h_row)).sum(axis=1) - 1.0
+            )
+            if np.any(rem_err > 1e-10):
+                for idx_bad in np.where(rem_err > 1e-10)[0]:
+                    row_p = p_act[idx_bad]
+                    x[idx_bad] = brentq(
+                        lambda xv, rp=row_p: float(
+                            rp @ np.exp(-alpha * xv - half_a2) - 1.0
+                        ),
+                        -12.0,
+                        12.0,
+                    )
+            values[active] = ndtr(-x) - (
+                p_act * ndtr(-x[:, None] - a_row)
+            ).sum(axis=1)
+        return float(weights @ values)
