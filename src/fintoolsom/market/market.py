@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     # Deferred: volatility_surface imports derivatives.calculator, which imports
     # Swap (derivatives.swaps -> market.currencies), so a runtime import here
     # would cycle back into this module before Market is defined.
+    from .rate_vol_surface import CapFloorVolSurface, SwaptionVolCube
     from .volatility_surface import VolatilitySurface
 
 _ONE_DAY = timedelta(days=1)
@@ -46,6 +47,10 @@ class Market:
     volatility_surfaces: dict[CurrencyPair, VolatilitySurface] = field(
         default_factory=dict
     )
+    cap_floor_vol_surfaces: dict[Index, CapFloorVolSurface] = field(
+        default_factory=dict
+    )
+    swaption_vol_cubes: dict[Index, SwaptionVolCube] = field(default_factory=dict)
     history: MarketHistoryView | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
@@ -429,6 +434,32 @@ class Market:
                 f"No volatility surface found for currency pair {currency_pair}."
             )
         return self.volatility_surfaces[currency_pair]
+
+    def set_cap_floor_vol_surface(
+        self, index: Index, surface: CapFloorVolSurface
+    ) -> None:
+        """Store a stripped cap/floor volatility surface under ``index``."""
+        self.cap_floor_vol_surfaces[index] = surface
+
+    def get_cap_floor_vol_surface(self, index: Index) -> CapFloorVolSurface:
+        """Return the cap/floor volatility surface stored for ``index``."""
+        if index not in self.cap_floor_vol_surfaces:
+            raise KeyError(
+                f"No cap/floor volatility surface found for index '{index.name}'."
+            )
+        return self.cap_floor_vol_surfaces[index]
+
+    def set_swaption_vol_cube(self, index: Index, cube: SwaptionVolCube) -> None:
+        """Store a swaption volatility cube under ``index``."""
+        self.swaption_vol_cubes[index] = cube
+
+    def get_swaption_vol_cube(self, index: Index) -> SwaptionVolCube:
+        """Return the swaption volatility cube stored for ``index``."""
+        if index not in self.swaption_vol_cubes:
+            raise KeyError(
+                f"No swaption volatility cube found for index '{index.name}'."
+            )
+        return self.swaption_vol_cubes[index]
 
     def get_fx_known_until(self, currency_pair: CurrencyPair) -> date:
         """Last date whose rate of `currency_pair` is known as of ``self.t``.

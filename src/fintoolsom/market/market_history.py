@@ -108,6 +108,8 @@ class MarketHistory:
         self._funding = {}
         self._keys = {}
         self._surfaces = {}
+        self._cap_floor_surfaces = {}
+        self._swaption_cubes = {}
         self._curves = {}
         for day, market in sorted(markets.items()):
             if market.t != day:
@@ -122,6 +124,10 @@ class MarketHistory:
                 self._curves.setdefault(key, {})[day] = curve
             for pair, surface in market.volatility_surfaces.items():
                 self._surfaces.setdefault(pair, {})[day] = surface
+            for index, surface in market.cap_floor_vol_surfaces.items():
+                self._cap_floor_surfaces.setdefault(index, {})[day] = surface
+            for index, cube in market.swaption_vol_cubes.items():
+                self._swaption_cubes.setdefault(index, {})[day] = cube
             for key, series in market.indexes_history.items():
                 identity = (type(series), series.index)
                 if self._definitions.setdefault(key, identity) != identity:
@@ -176,6 +182,12 @@ class MarketHistory:
     def get_volatility_surface_history(self, pair):
         return self.as_of(date.max).get_volatility_surface_history(pair)
 
+    def get_cap_floor_vol_surface_history(self, index):
+        return self.as_of(date.max).get_cap_floor_vol_surface_history(index)
+
+    def get_swaption_vol_cube_history(self, index):
+        return self.as_of(date.max).get_swaption_vol_cube_history(index)
+
 
 @dataclass(frozen=True)
 class MarketHistoryView:
@@ -204,6 +216,24 @@ class MarketHistoryView:
     def get_volatility_surface_history(self, pair):
         return VolatilitySurfaceHistory(
             {d: s for d, s in self._history._surfaces[pair].items() if d <= self.t}
+        )
+
+    def get_cap_floor_vol_surface_history(self, index):
+        return VolatilitySurfaceHistory(
+            {
+                d: s
+                for d, s in self._history._cap_floor_surfaces[index].items()
+                if d <= self.t
+            }
+        )
+
+    def get_swaption_vol_cube_history(self, index):
+        return VolatilitySurfaceHistory(
+            {
+                d: s
+                for d, s in self._history._swaption_cubes[index].items()
+                if d <= self.t
+            }
         )
 
     def get_curve_history(self, key, collateral=None):
@@ -247,11 +277,23 @@ class MarketHistoryView:
         surfaces = {
             pair: deepcopy(s[day]) for pair, s in h._surfaces.items() if day in s
         }
+        cap_surfaces = {
+            idx: deepcopy(s[day])
+            for idx, s in h._cap_floor_surfaces.items()
+            if day in s
+        }
+        swaption_cubes = {
+            idx: deepcopy(c[day])
+            for idx, c in h._swaption_cubes.items()
+            if day in c
+        }
         return Market(
             day,
             risk_free_index=funding,
             curves=curves,
             volatility_surfaces=surfaces,
+            cap_floor_vol_surfaces=cap_surfaces,
+            swaption_vol_cubes=swaption_cubes,
             history=self,
         )
 

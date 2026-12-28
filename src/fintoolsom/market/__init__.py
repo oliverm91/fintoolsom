@@ -56,3 +56,6 @@ from .volatility_surface import (
     VolatilitySurfaceInterpolationModel,
     SVIParameters,
 )
+from .rate_vol_quotes import CapFloorVolQuote, SwaptionVolQuote, term_to_years
+from .caplet_stripper import StrippedCapletPoint, strip_caplet_vols
+from .rate_vol_surface import CapFloorVolSurface, SwaptionVolCube

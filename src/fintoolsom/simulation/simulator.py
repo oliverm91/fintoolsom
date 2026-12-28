@@ -14,7 +14,16 @@ from ..market import (
     OvernightRateHistory,
 )
 from ..models import CIR
-from ..models.processes import B, covariance_root, joint_covariance
+from ..models.processes import (
+    B,
+    _B_integral,
+    covariance_root,
+    is_piecewise_vol,
+    joint_covariance,
+    joint_covariance_interval,
+    vol_segments,
+    vol_value,
+)
 from ..models.short_rate import GaussianModel
 from ..rates import DAY_BASE
 from .inflation import UFPaths
@@ -24,18 +33,23 @@ from .model_set import ModelSet
 class _JointCurve(GaussianModel):
     """A base and its spread share a shift including their cross variance."""
 
-    def __init__(self, curve, speeds, covariance):
+    def __init__(self, curve, speeds, vols, factor_corr):
         self.curve = curve
-        self._speeds = speeds
-        self._covariance = covariance
+        self._speeds = np.asarray(speeds, float)
+        self._vols = tuple(vols)
+        self._factor_corr = np.asarray(factor_corr, float)
 
     @property
     def speeds(self):
         return self._speeds
 
     @property
-    def covariance(self):
-        return self._covariance
+    def vol_schedules(self):
+        return self._vols
+
+    @property
+    def factor_correlation(self):
+        return self._factor_corr
 
 
 @dataclass
@@ -68,8 +82,10 @@ class _Dynamics:
         n = len(drivers)
         self.speeds = np.zeros(n)
         self.sigma = np.ones(n)
+        self.vols = [1.0] * n
         self.x0 = np.zeros(n)
         self.drift = np.zeros(n)
+        self._quanto_links = []  # (foreign_driver_idx, fx_driver_idx)
         self.curves = {}
         self.cir = {}
         self.uf = None
@@ -93,7 +109,10 @@ class _Dynamics:
             else:
                 indices = list(range(first, first + len(model.speeds)))
                 self.speeds[indices] = model.speeds
-                self.sigma[indices] = np.sqrt(model.covariance.diagonal())
+                schedules = model.vol_schedules
+                for idx, sched in zip(indices, schedules):
+                    self.vols[idx] = sched
+                    self.sigma[idx] = vol_value(sched, 0.0)
                 self.x0[indices] = model.initial_state
             signs = np.ones(len(indices))
             if node.base_curve is None:
@@ -118,9 +137,11 @@ class _Dynamics:
                     )
                 indices = base.indices + indices
                 signs = np.r_[base.signs, signs * node.transformation.sign]
-                vols = self.sigma[indices] * signs
-                cov = self.correlation[np.ix_(indices, indices)] * np.outer(vols, vols)
-                model = _JointCurve(initial, self.speeds[indices], cov)
+                signed_corr = self.correlation[np.ix_(indices, indices)] * np.outer(
+                    signs, signs
+                )
+                joint_vols = [self.vols[idx] for idx in indices]
+                model = _JointCurve(initial, self.speeds[indices], joint_vols, signed_corr)
             self.curves[key] = _CurveDynamics(model, indices, signs)
 
         for key, initial in market.curves.items():
@@ -129,7 +150,9 @@ class _Dynamics:
             if key not in models.curves:
                 # No shocks for unassigned curves. Preserve forward discount ratios.
                 self.curves[key] = _CurveDynamics(
-                    _JointCurve(initial, np.empty(0), np.empty((0, 0))), [], np.empty(0)
+                    _JointCurve(initial, np.empty(0), (), np.empty((0, 0))),
+                    [],
+                    np.empty(0),
                 )
         if models.inflation:
             base = self.curves[self.funding]
@@ -139,7 +162,8 @@ class _Dynamics:
             cross = [
                 (
                     self.speeds[j],
-                    w * self.sigma[j] * self.correlation[j, k] * self.sigma[k],
+                    w * self.correlation[j, k],
+                    self.vols[j],
                 )
                 for w, j in zip(base.signs, base.indices)
             ]
@@ -153,6 +177,8 @@ class _Dynamics:
                 raise ValueError("Missing foreign discount curve")
             k = drivers.index((pair, 0))
             self.fx_indices[pair] = k
+            self.vols[k] = fx.sigma
+            self.sigma[k] = vol_value(fx.sigma, 0.0)
             if measure == "Q":
                 indices = self.curves[pair.base_currency].indices
                 if foreign_drivers.intersection(indices) or set(
@@ -162,32 +188,65 @@ class _Dynamics:
                         "Foreign and domestic rates require separate factors"
                     )
                 foreign_drivers.update(indices)
-                # Change from foreign to domestic pricing measure.
-                self.drift[indices] = (
-                    -self.sigma[indices] * self.correlation[indices, k] * fx.sigma
-                )
+                for i in indices:
+                    self._quanto_links.append((i, k))
+                    self.drift[i] = (
+                        -self.sigma[i] * self.correlation[i, k] * self.sigma[k]
+                    )
+        self.is_time_dependent = any(is_piecewise_vol(v) for v in self.vols)
 
-    def step(self, state, dt, rng, roots):
-        if dt not in roots:
-            roots[dt] = covariance_root(
-                joint_covariance(self.speeds, self.correlation, dt)
-            )
-        noise = rng.standard_normal((len(state), 2 * len(self.speeds))) @ roots[dt].T
-        dw, di = np.split(noise, 2, axis=1)
+    def step(self, state, t, end, rng, roots):
+        dt = end - t
+        n = len(self.speeds)
         b = B(self.speeds, dt)
-        drift_weight = np.divide(
-            dt - b,
-            self.speeds,
-            out=np.full_like(b, dt * dt / 2),
-            where=self.speeds != 0,
-        )
-        new = state * np.exp(-self.speeds * dt) + dw * self.sigma + b * self.drift
-        integral = state * b + di * self.sigma + drift_weight * self.drift
+        if not self.is_time_dependent:
+            if dt not in roots:
+                roots[dt] = covariance_root(
+                    joint_covariance(self.speeds, self.correlation, dt)
+                )
+            noise = rng.standard_normal((len(state), 2 * n)) @ roots[dt].T
+            dw, di = np.split(noise, 2, axis=1)
+            drift_weight = np.divide(
+                dt - b,
+                self.speeds,
+                out=np.full_like(b, dt * dt / 2),
+                where=self.speeds != 0,
+            )
+            new = state * np.exp(-self.speeds * dt) + dw * self.sigma + b * self.drift
+            integral = state * b + di * self.sigma + drift_weight * self.drift
+            fx_shocks = dw * self.sigma
+        else:
+            key = (round(t, 10), round(end, 10))
+            if key not in roots:
+                roots[key] = covariance_root(
+                    joint_covariance_interval(
+                        self.speeds, self.vols, self.correlation, t, end
+                    )
+                )
+            noise = rng.standard_normal((len(state), 2 * n)) @ roots[key].T
+            dw, di = np.split(noise, 2, axis=1)
+            drift_x = np.zeros(n, dtype=float)
+            drift_int = np.zeros(n, dtype=float)
+            if self._quanto_links:
+                for u0, u1, sig in vol_segments(self.vols, t, end):
+                    du = u1 - u0
+                    sk = end - u1
+                    for i, k_fx in self._quanto_links:
+                        a = float(self.speeds[i])
+                        d_i = -sig[i] * self.correlation[i, k_fx] * sig[k_fx]
+                        drift_x[i] += d_i * float(np.exp(-a * sk) * B(a, du))
+                        drift_int[i] += d_i * (
+                            float(B(a, sk)) * du
+                            + float(np.exp(-a * sk)) * _B_integral(a, du)
+                        )
+            new = state * np.exp(-self.speeds * dt) + dw + drift_x
+            integral = state * b + di + drift_int
+            fx_shocks = dw
         for i, model in self.cir.items():
             new[:, i] = model.transition(state[:, i], dt, rng)
             # Exact marginal CIR transitions with trapezoidal integrated rates.
             integral[:, i] = 0.5 * dt * (state[:, i] + new[:, i])
-        return new, integral, dw
+        return new, integral, fx_shocks
 
 
 @dataclass
@@ -313,7 +372,7 @@ class MarketSimulator:
             dt = (day - previous).days / DAY_BASE
             t = (previous - market.t).days / DAY_BASE
             end = (day - market.t).days / DAY_BASE
-            state, integral, dw = dynamics.step(state, dt, rng, roots)
+            state, integral, fx_shocks = dynamics.step(state, t, end, rng, roots)
             rates = {
                 k: c.integral(t, end, integral) for k, c in dynamics.curves.items()
             }
@@ -325,10 +384,9 @@ class MarketSimulator:
                     if measure == "Q"
                     else fx.mu * dt
                 )
+                fx_var = fx.integrated_variance(t, end)
                 cash[p] = cash[p] * np.exp(
-                    drift
-                    - 0.5 * fx.sigma**2 * dt
-                    + fx.sigma * dw[:, dynamics.fx_indices[p]]
+                    drift - 0.5 * fx_var + fx_shocks[:, dynamics.fx_indices[p]]
                 )
             if dynamics.uf:
                 i = dynamics.uf_index

@@ -7,7 +7,13 @@ from dateutil.relativedelta import relativedelta
 from ..dates import last_known_uf_date, next_cpi_publication_date
 from ..market import Currency, FX_Rate
 from ..market.uf import extend_with_cpi
-from ..models.processes import B, integral_covariance
+from ..models.processes import (
+    B,
+    integral_covariance,
+    integral_covariance_interval,
+    is_piecewise_vol,
+    vol_value,
+)
 from ..rates import DAY_BASE, InterpolationMethod, PillarCurve
 from .model_set import UFCLP
 
@@ -25,6 +31,9 @@ class UFPaths:
         self.model = model
         self.measure = measure
         self.cross = cross
+        self._time_dependent = any(
+            len(item) == 3 and is_piecewise_vol(item[2]) for item in cross
+        )
         self.anchor = last_known_uf_date(market.t)
         if market.get_fx_known_until(UFCLP) != self.anchor:
             raise ValueError(
@@ -46,9 +55,30 @@ class UFPaths:
         variance = m.sigma**2 * integral_covariance(m.a, m.a, t)
         correction = -0.5 * variance
         if self.measure == "Q":
-            for speed, cov in self.cross:
+            for item in self.cross:
+                if len(item) == 3:
+                    speed, signed_corr, vol_j = item
+                    cov = signed_corr * vol_value(vol_j, 0.0) * m.sigma
+                else:
+                    speed, cov = item
                 correction += cov * integral_covariance(m.a, speed, t)
         return correction
+
+    def _correction_between(self, t0: float, t1: float) -> float:
+        m = self.model.expectations
+        dt = t1 - t0
+        correction = -0.5 * m.sigma**2 * float(integral_covariance(m.a, m.a, dt))
+        if self.measure == "Q":
+            for item in self.cross:
+                if len(item) == 3:
+                    speed, signed_corr, vol_j = item
+                    correction += signed_corr * integral_covariance_interval(
+                        m.a, speed, m.sigma, vol_j, t0, t1
+                    )
+                else:
+                    speed, cov = item
+                    correction += cov * float(integral_covariance(m.a, speed, dt))
+        return float(correction)
 
     def _initial(self, ends):
         if self.measure == "Q":
@@ -70,12 +100,21 @@ class UFPaths:
 
     def _forward(self, day, ends, state, offset):
         tau = np.array([(d - day).days for d in ends]) / DAY_BASE
-        maturity = tau + (day - self.market.t).days / DAY_BASE
+        t = (day - self.market.t).days / DAY_BASE
+        maturity = tau + t
+        if self._time_dependent:
+            adj = np.array(
+                [
+                    self._correction_between(0.0, float(T))
+                    - self._correction_between(t, float(T))
+                    for T in maturity
+                ],
+                dtype=float,
+            )
+        else:
+            adj = self._correction(maturity) - self._correction(tau)
         return self._initial(ends) * np.exp(
-            offset
-            + B(self.model.expectations.a, tau) * state
-            + self._correction(maturity)
-            - self._correction(tau)
+            offset + B(self.model.expectations.a, tau) * state + adj
         )
 
     def step(self, day, state, integral, rng):

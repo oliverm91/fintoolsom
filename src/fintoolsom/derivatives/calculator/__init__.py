@@ -12,17 +12,28 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..forwards.forwards import NDF, Forward
+from ..options.cap_floor import CapFloorOption, Caplet, Collar
 from ..options.options import Option
+from ..options.swaption import Swaption
 from ..swaps.simplified import NonStartedSimplifiedSwap, SimplifiedSwap
 from ..swaps.swaps import Swap
-from . import _forwards, _fx, _options, _simplified_swap_pv, _swap_pv, _swap_risk
+from . import (
+    _forwards,
+    _fx,
+    _options,
+    _rate_options,
+    _simplified_swap_pv,
+    _swap_pv,
+    _swap_risk,
+)
 from ._batch import ValuationBatch
+from ._rate_options import RateOptionGreeks
 
 if TYPE_CHECKING:
     from ...market import Market
     from ...market.currencies import Currency
 
-__all__ = ["Calculator", "ValuationBatch"]
+__all__ = ["Calculator", "ValuationBatch", "RateOptionGreeks"]
 
 
 class Calculator:
@@ -50,6 +61,17 @@ class Calculator:
     get_put_strike_from_delta = staticmethod(_options.get_put_strike_from_delta)
     get_mtm_option = staticmethod(_options.get_mtm_option)
 
+    # --- Rate Options (Bachelier / Shifted Black) ---
+    get_caplet_mtm = staticmethod(_rate_options.get_caplet_mtm)
+    get_caplet_greeks = staticmethod(_rate_options.get_caplet_greeks)
+    get_cap_floor_mtm = staticmethod(_rate_options.get_cap_floor_mtm)
+    get_cap_floor_greeks = staticmethod(_rate_options.get_cap_floor_greeks)
+    get_collar_mtm = staticmethod(_rate_options.get_collar_mtm)
+    get_swaption_mtm = staticmethod(_rate_options.get_swaption_mtm)
+    get_swaption_greeks = staticmethod(_rate_options.get_swaption_greeks)
+    implied_normal_vol = staticmethod(_rate_options.implied_normal_vol)
+    implied_black_vol = staticmethod(_rate_options.implied_black_vol)
+
     # --- Swaps ---
     get_swap_mtm = staticmethod(_swap_pv.get_swap_mtm)
     get_leg_pv = staticmethod(_swap_pv.get_leg_pv)
@@ -66,7 +88,18 @@ class Calculator:
 
     @staticmethod
     def valuate(
-        instrument: Forward | NDF | Option | Swap, market: Market, currency: Currency
+        instrument: (
+            Forward
+            | NDF
+            | Option
+            | Swap
+            | Caplet
+            | CapFloorOption
+            | Collar
+            | Swaption
+        ),
+        market: Market,
+        currency: Currency,
     ) -> float:
         """Mark-to-market of any supported instrument.
 
@@ -107,6 +140,14 @@ class Calculator:
             return _swap_pv.get_swap_mtm(instrument, market, currency)
         if isinstance(instrument, Option):
             return _options.get_mtm_option(instrument, market, currency)
+        if isinstance(instrument, Caplet):
+            return _rate_options.get_caplet_mtm(instrument, market, currency)
+        if isinstance(instrument, CapFloorOption):
+            return _rate_options.get_cap_floor_mtm(instrument, market, currency)
+        if isinstance(instrument, Collar):
+            return _rate_options.get_collar_mtm(instrument, market, currency)
+        if isinstance(instrument, Swaption):
+            return _rate_options.get_swaption_mtm(instrument, market, currency)
 
         raise NotImplementedError(
             f"No valuation routing implemented for instrument type {type(instrument).__name__}."

@@ -191,9 +191,12 @@ def age_market(source: Market, future_date: date) -> Market:
     )
     _project_indexes(source, aged)
     _project_fx(source, aged)
+    elapsed = (future_date - source.t).days
     for pair, surface in source.volatility_surfaces.items():
         foreign = aged.get_discount_curve(pair.base_currency)
-        aged.volatility_surfaces[pair] = surface.get_aged_surface(
-            (future_date - source.t).days, foreign
-        )
+        aged.volatility_surfaces[pair] = surface.get_aged_surface(elapsed, foreign)
+    for index, surface in source.cap_floor_vol_surfaces.items():
+        aged.cap_floor_vol_surfaces[index] = surface.get_aged_surface(elapsed)
+    for index, cube in source.swaption_vol_cubes.items():
+        aged.swaption_vol_cubes[index] = cube.get_aged_cube(elapsed)
     return aged

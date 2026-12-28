@@ -3,7 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import date
 from enum import StrEnum
+
 import numpy as np
+
+from ..models.processes import PiecewiseVol
 
 
 class CalibrationMethod(StrEnum):
@@ -38,11 +41,13 @@ class CalibrationResult:
 
 
 def parameters(model):
-    return {
-        f.name: float(getattr(model, f.name))
-        for f in fields(model)
-        if f.name != "curve"
-    }
+    out = {}
+    for f in fields(model):
+        if f.name == "curve":
+            continue
+        val = getattr(model, f.name)
+        out[f.name] = val if isinstance(val, PiecewiseVol) else float(val)
+    return out
 
 
 def check_fixed(model, fixed):
@@ -51,7 +56,7 @@ def check_fixed(model, fixed):
         raise ValueError(f"Unknown model parameters: {sorted(unknown)}")
 
 
-def bounds(names):
+def bounds(names, custom_bounds=None):
     ranges = {
         "a": (1e-5, 50.0),
         "b": (1e-5, 50.0),
@@ -60,4 +65,10 @@ def bounds(names):
         "rho": (-0.99999, 0.99999),
         "x0": (1e-9, 3.0),
     }
-    return np.array([ranges.get(k, (-5.0, 5.0)) for k in names]).T
+    if custom_bounds:
+        for k, pair in custom_bounds.items():
+            lo, hi = float(pair[0]), float(pair[1])
+            if not (np.isfinite(lo) and np.isfinite(hi) and lo < hi):
+                raise ValueError(f"Invalid bounds for {k}: ({lo}, {hi})")
+            ranges[k] = (lo, hi)
+    return np.array([ranges.get(k, (-5.0, 5.0)) for k in names], dtype=float).T

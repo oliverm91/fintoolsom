@@ -11,12 +11,19 @@ from ..rates import Curve, DAY_BASE
 from .processes import (
     B,
     OrnsteinUhlenbeck,
+    PiecewiseVol,
     SquareRoot,
+    VolParam,
     check_parameters,
     covariance_root,
     factor_covariance,
+    factor_covariance_interval,
     integral_variance,
+    integral_variance_interval,
+    is_piecewise_vol,
     joint_covariance,
+    joint_covariance_interval,
+    vol_value,
 )
 
 
@@ -136,21 +143,69 @@ class GaussianModel(ShortRateModel):
         return np.array([self.a])
 
     @property
+    def vol_schedules(self) -> tuple[VolParam, ...]:
+        return (self.sigma,)
+
+    @property
+    def factor_correlation(self) -> np.ndarray:
+        return np.ones((1, 1), dtype=float)
+
+    @property
+    def is_time_dependent(self) -> bool:
+        return any(is_piecewise_vol(v) for v in self.vol_schedules)
+
+    @property
     def covariance(self):
-        return np.array([[self.sigma**2]])
+        s0 = np.array([vol_value(v, 0.0) for v in self.vol_schedules], dtype=float)
+        return self.factor_correlation * np.outer(s0, s0)
 
     @property
     def initial_state(self):
         return np.zeros(len(self.speeds))
 
-    def variance(self, t):
-        return integral_variance(self.speeds, self.covariance, t)
+    def variance_between(self, t0, t1):
+        """Exact variance of ``sum_i int_{t0}^{t1} x_i(u) du`` given ``F_{t0}``."""
+        t1_arr = np.asarray(t1, float)
+        if not self.is_time_dependent:
+            return integral_variance(self.speeds, self.covariance, t1_arr - float(t0))
+        if t1_arr.ndim == 0:
+            return integral_variance_interval(
+                self.speeds,
+                self.vol_schedules,
+                self.factor_correlation,
+                float(t0),
+                float(t1_arr),
+            )
+        flat = np.array(
+            [
+                integral_variance_interval(
+                    self.speeds,
+                    self.vol_schedules,
+                    self.factor_correlation,
+                    float(t0),
+                    float(u),
+                )
+                for u in t1_arr.reshape(-1)
+            ],
+            dtype=float,
+        )
+        return flat.reshape(t1_arr.shape)
 
-    def moments(self, state, dt):
+    def variance(self, t):
+        return self.variance_between(0.0, t)
+
+    def factor_cov(self, t0: float, t1: float) -> np.ndarray:
+        if not self.is_time_dependent:
+            return factor_covariance(self.speeds, self.covariance, t1 - t0)
+        return factor_covariance_interval(
+            self.speeds, self.vol_schedules, self.factor_correlation, t0, t1
+        )
+
+    def moments(self, state, dt, t0: float = 0.0):
         if dt < 0:
             raise ValueError("Negative time step")
-        return np.asarray(state) * np.exp(-self.speeds * dt), factor_covariance(
-            self.speeds, self.covariance, dt
+        return np.asarray(state) * np.exp(-self.speeds * dt), self.factor_cov(
+            t0, t0 + dt
         )
 
     def shift_integral(self, t, end):
@@ -164,7 +219,12 @@ class GaussianModel(ShortRateModel):
         dt = end - t
         n = len(self.speeds)
         state = np.atleast_1d(state)
-        cov = joint_covariance(self.speeds, self.covariance, dt)
+        if self.is_time_dependent:
+            cov = joint_covariance_interval(
+                self.speeds, self.vol_schedules, self.factor_correlation, t, end
+            )
+        else:
+            cov = joint_covariance(self.speeds, self.covariance, dt)
         noise = rng.standard_normal((*state.shape[:-1], 2 * n)) @ covariance_root(cov).T
         new = state * np.exp(-self.speeds * dt) + noise[..., :n]
         integral = self.shift_integral(t, end) + (
@@ -172,8 +232,8 @@ class GaussianModel(ShortRateModel):
         ).sum(axis=-1)
         return new, integral
 
-    def transition(self, state, dt, rng):
-        mean, cov = self.moments(state, dt)
+    def transition(self, state, dt, rng, t0: float = 0.0):
+        mean, cov = self.moments(state, dt, t0=t0)
         return mean + rng.standard_normal(mean.shape) @ covariance_root(cov).T
 
     def bond_price(self, t, maturity, state):
@@ -181,14 +241,14 @@ class GaussianModel(ShortRateModel):
         if t < 0 or np.any(tau < 0):
             raise ValueError("Invalid bond times")
         loading = B(self.speeds, tau[..., None])
-        exponent = 0.5 * self.variance(tau) - np.sum(
+        exponent = 0.5 * self.variance_between(t, maturity) - np.sum(
             loading * np.asarray(state), axis=-1
         )
         return np.exp(exponent - self.shift_integral(t, maturity))
 
     def _bond_call(self, expiry, maturity, strike):
         b = B(self.speeds, maturity - expiry)
-        var = b @ factor_covariance(self.speeds, self.covariance, expiry) @ b
+        var = b @ self.factor_cov(0.0, expiry) @ b
         p = self.get_df(expiry)
         return p * black_price(self.get_df(maturity) / p, strike, np.sqrt(max(var, 0)))
 
@@ -196,7 +256,7 @@ class GaussianModel(ShortRateModel):
 @dataclass(frozen=True)
 class HullWhite1F(GaussianModel):
     a: float = 0.1
-    sigma: float = 0.01
+    sigma: VolParam = 0.01
     curve: Curve | None = None
 
     def __post_init__(self):
@@ -207,8 +267,8 @@ class HullWhite1F(GaussianModel):
 class G2PlusPlus(GaussianModel):
     a: float = 0.1
     b: float = 0.8
-    sigma: float = 0.01
-    eta: float = 0.008
+    sigma: VolParam = 0.01
+    eta: VolParam = 0.008
     rho: float = -0.5
     curve: Curve | None = None
 
@@ -222,9 +282,12 @@ class G2PlusPlus(GaussianModel):
         return np.array([self.a, self.b])
 
     @property
-    def covariance(self):
-        cross = self.rho * self.sigma * self.eta
-        return np.array([[self.sigma**2, cross], [cross, self.eta**2]])
+    def vol_schedules(self) -> tuple[VolParam, ...]:
+        return (self.sigma, self.eta)
+
+    @property
+    def factor_correlation(self) -> np.ndarray:
+        return np.array([[1.0, self.rho], [self.rho, 1.0]], dtype=float)
 
 
 @dataclass(frozen=True)

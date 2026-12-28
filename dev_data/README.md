@@ -45,15 +45,19 @@ el último vencimiento de la cartera (tanto con caja devengada a la curva
 forward TPM/ICP como solo flujos abiertos con saltos de cupones y
 vencimientos), muestra la evolución individual de un swap con MTM positivo
 hasta su vencimiento, define el `ModelSet` estocástico para las curvas
-principales, derivadas y paridades, ejecuta su calibración híbrida con
-correlaciones empíricas y simula Monte Carlo bajo $Q$ para comparar media, P5 y
-P95 contra mercado tanto en variables de mercado (tasas 3Y de ICP, SOFR, USD
-local e inflación implícita; USDCLP y UFCLP) como en la valorización de la
-cartera (total con caja y abierta con saltos), del swap individual y de los
-perfiles EE, EPE, NEE y ENE (definiciones Basilea III / Gregory) de un swap
-ICP-fijo con MTM positivo hasta vencimiento, y calcula su CVA y DVA (unilateral
-y bilateral) con RR = 40 % y curvas de default derivadas de la matriz de
-transición de S&P (propio `AA-`, contraparte `BB`).
+principales, derivadas y paridades, adjunta datos sintéticos de volatilidad
+de mercado ([synthetic_vols.py](synthetic_vols.py): cubos SABR de swaptions
+SOFR e ICP, superficie stripped de caps/floors SOFR y superficie delta
+USDCLP), ejecuta calibración **full-market** (volatilidades piecewise-constant
+para SOFR e ICP y volatilidad FX USDCLP ajustada por tasas estocásticas) junto
+con el benchmark **híbrido** (`HybridCalibrator`), simula Monte Carlo bajo $Q$
+para comparar media, P5 y P95 contra mercado y contrasta directamente la
+dispersión Monte Carlo entre calibración full-market e híbrida, además de
+evaluar la valorización de la cartera (total con caja y abierta con saltos),
+del swap individual, los perfiles EE, EPE, NEE y ENE (definiciones Basilea III
+/ Gregory) de un swap ICP-fijo con MTM positivo hasta vencimiento y su CVA/DVA
+(unilateral y bilateral) con RR = 40 % y curvas de default derivadas de la
+matriz de transición de S&P (propio `AA-`, contraparte `BB`).
 El tramo corto de UF depende del primer swap UF a un año y de los niveles
 diarios reconstruidos hasta el día 9. Los valores abiertos excluyen flujos ya
 pagados.
