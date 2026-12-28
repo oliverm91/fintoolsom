@@ -1,6 +1,7 @@
 from .NelsonSiegelSvensson import CalibrationError, NelsonSiegel, NelsonSiegelSvensson
 from .processes import GBM, OrnsteinUhlenbeck, PiecewiseVol, SquareRoot
 from .short_rate import CIR, CIRPlusPlus, G2PlusPlus, HullWhite1F, Vasicek
+from .fx import HestonFX, MertonJumpDiffusion
 from .inflation import GaussianSpreadModel, InflationModel
 from .sabr import (
     RateVolType,

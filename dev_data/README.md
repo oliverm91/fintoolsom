@@ -26,9 +26,19 @@ market = markets[date(2024, 7, 8)]
 
 [portfolio_valuation.ipynb](portfolio_valuation.ipynb) carga las 1.244 fechas
 y usa dos cierres para construir las curvas ICP, SOFR, USD bajo ICP y UF
-bajo ICP. Ejecuta todas las celdas desde la raíz o desde `dev_data` con un
-kernel de Jupyter que tenga instalado el proyecto. El grupo `docs` de
-`uv` incluye `ipykernel`.
+bajo ICP. Desde la raíz, ejecuta `uv sync --group docs` para instalar el
+proyecto con `ipykernel` e `ipywidgets`. Abre el notebook en JupyterLab o
+VS Code, elige el kernel de `.venv` y ejecuta **Run All**.
+
+Los seis [paneles interactivos](portfolio_widgets.py) funcionan con el kernel
+activo. Puedes explorar las series históricas, filtrar las posiciones y
+revalorizar la cartera al mover ICP, SOFR, basis USD, inflación o USDCLP.
+Los dos paneles de Monte Carlo permiten seleccionar fecha, trayectoria y
+banda de percentiles para comparar calibraciones y examinar la cartera con
+y sin caja. El panel de crédito recalcula CVA y DVA al cambiar ratings o
+recuperaciones. Estos últimos tres paneles reutilizan las simulaciones.
+Cada panel es independiente y **Reset** restaura sus valores iniciales.
+Los gráficos y tablas guardados corresponden al caso base.
 
 [portfolio.csv](portfolio.csv) guarda 380 contratos sintéticos pactados a
 valor par al 13 de noviembre de 2026. La cartera incluye 30 swaps ICP, 10 SOFR,
@@ -57,7 +67,12 @@ evaluar la valorización de la cartera (total con caja y abierta con saltos),
 del swap individual, los perfiles EE, EPE, NEE y ENE (definiciones Basilea III
 / Gregory) de un swap ICP-fijo con MTM positivo hasta vencimiento y su CVA/DVA
 (unilateral y bilateral) con RR = 40 % y curvas de default derivadas de la
-matriz de transición de S&P (propio `AA-`, contraparte `BB`).
+matriz ilustrativa de transición (propio `AA-`, contraparte `BB`).
+Las secciones 9 y 10 usan [el motor de cartera y riesgo](../src/fintoolsom/portfolio/README.md).
+Para mantener acotada la memoria, el ejemplo conserva dos operaciones por
+separado y agrega las otras 378 al valorizar. El cálculo de CVA/DVA es para
+un único swap ICP. Combina exposiciones Q con probabilidades P de manera
+explícita mediante `allow_mixed=True`.
 El tramo corto de UF depende del primer swap UF a un año y de los niveles
 diarios reconstruidos hasta el día 9. Los valores abiertos excluyen flujos ya
 pagados.

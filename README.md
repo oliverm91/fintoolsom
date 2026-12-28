@@ -30,6 +30,7 @@ financial methodology, a bilingual glossary and a searchable Python API.
 | [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
 | [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX and inflation |
 | [`calibration`, `risk_factors`, `simulation`](src/fintoolsom/calibration/README.md) | Historical, market and hybrid fits, derived curves and joint market scenarios |
+| [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Scenario valuation, bond spreads and defaults, netting, collateral, CVA/DVA, VaR, ES and stress scenarios |
 
 ## Quick start
 

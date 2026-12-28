@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from graphlib import TopologicalSorter
 import numpy as np
-from ..market import Currency, CurrencyPair, Index
-from ..models import GBM, G2PlusPlus, InflationModel
+from ..market import CurveKey, Currency, CurrencyPair, Index
+from ..models import GBM, HestonFX, G2PlusPlus, InflationModel
 from ..models.processes import covariance_root
 from ..models.short_rate import ShortRateModel
 from ..risk_factors import AdditiveSpread, InflationSpread
@@ -15,7 +15,7 @@ UFCLP = CurrencyPair(Currency.CLF, Currency.CLP)
 @dataclass(frozen=True)
 class CurveSpec:
     model: ShortRateModel
-    base_curve: Index | Currency | None = None
+    base_curve: Index | Currency | CurveKey | None = None
     transformation: AdditiveSpread | None = None
 
 
@@ -26,12 +26,14 @@ class ModelSet:
         self.curves = {}
         self.fx = {}
         self.inflation = None
+        self.physical = {}
+        self.physical_fx = {}
         self._correlation = None
 
     def _add(self, key, spec):
         if self._correlation is not None:
             raise ValueError("Register all curves before setting correlations")
-        if not isinstance(key, (Index, Currency)) or not isinstance(
+        if not isinstance(key, (Index, Currency, CurveKey)) or not isinstance(
             spec.model, ShortRateModel
         ):
             raise TypeError("Expected a market curve key and short rate model")
@@ -45,7 +47,7 @@ class ModelSet:
 
     def add_derived_curve(self, key, base_curve, transformation, model):
         if not isinstance(transformation, AdditiveSpread) or not isinstance(
-            base_curve, (Index, Currency)
+            base_curve, (Index, Currency, CurveKey)
         ):
             raise TypeError("Expected a curve key and spread transformation")
         if isinstance(model, InflationModel):
@@ -63,9 +65,39 @@ class ModelSet:
             Currency.CLF, base_curve, InflationSpread(), model
         )
 
+    def set_physical(self, key, *, mean, speed=None):
+        """OU drift for physical paths, in coordinates of the pricing factors.
+
+        Factors obey dx = a_P (mean - x) dt + sigma(t) dW_P. The initial
+        curve, pricing loadings and diffusion are shared between measures.
+        """
+        from ..models.short_rate import GaussianModel
+
+        model = self.curves[key].model
+        if not isinstance(model, GaussianModel):
+            raise TypeError("Physical overrides require Gaussian factors")
+        speeds = model.speeds if speed is None else speed
+        a, m = (
+            np.broadcast_to(v, model.speeds.shape).astype(float) for v in (speeds, mean)
+        )
+        if not np.isfinite([a, m]).all() or np.any(a < 0):
+            raise ValueError("Invalid physical dynamics")
+        self.physical[key] = (a, m)
+        return self
+
+    def set_physical_fx(self, pair, model):
+        """Supply P parameters without overwriting the Q option pricing model."""
+        pricing = self.fx[pair]
+        if type(model) is not type(pricing):
+            raise TypeError("Use the same FX family under both measures")
+        if isinstance(model, HestonFX) and not np.isclose(model.rho, pricing.rho):
+            raise ValueError("Heston must preserve the joint driver correlation")
+        self.physical_fx[pair] = model
+        return self
+
     def add_fx(self, pair, model):
-        if not isinstance(pair, CurrencyPair) or not isinstance(model, GBM):
-            raise TypeError("Expected a CurrencyPair and GBM")
+        if not isinstance(pair, CurrencyPair) or not isinstance(model, (GBM, HestonFX)):
+            raise TypeError("Expected a CurrencyPair and GBM, Merton or HestonFX")
         if pair in (UFCLP, UFCLP.invert()):
             raise ValueError("Use add_inflation for published UF levels")
         if (
@@ -97,7 +129,11 @@ class ModelSet:
             (k, i)
             for k, s in self.curves.items()
             for i in range(2 if isinstance(s.model, G2PlusPlus) else 1)
-        ) + tuple((p, 0) for p in self.fx)
+        ) + tuple(
+            (p, i)
+            for p, m in self.fx.items()
+            for i in range(2 if isinstance(m, HestonFX) else 1)
+        )
 
     @property
     def correlation(self):
@@ -106,7 +142,9 @@ class ModelSet:
         matrix = np.eye(len(self.drivers))
         for i, (k, j) in enumerate(self.drivers):
             if j:
-                matrix[i, i - 1] = matrix[i - 1, i] = self.curves[k].model.rho
+                matrix[i, i - 1] = matrix[i - 1, i] = (
+                    self.fx[k] if k in self.fx else self.curves[k].model
+                ).rho
         return matrix
 
     def set_correlation(self, matrix):
@@ -116,8 +154,11 @@ class ModelSet:
         ):
             raise ValueError("Invalid correlation dimensions or diagonal")
         for i, (k, j) in enumerate(self.drivers):
-            if j and not np.isclose(matrix[i, i - 1], self.curves[k].model.rho):
-                raise ValueError("Correlation must preserve G2 rho")
+            if j and not np.isclose(
+                matrix[i, i - 1],
+                (self.fx[k] if k in self.fx else self.curves[k].model).rho,
+            ):
+                raise ValueError("Correlation must preserve G2 rho or Heston rho")
         covariance_root(matrix)
         self._correlation = matrix
         return self

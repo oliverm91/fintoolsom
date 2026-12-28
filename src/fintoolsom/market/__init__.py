@@ -23,7 +23,7 @@ from .index_history import (
 )
 from .localities import Locality
 from .uf import UFConvention
-from .market import Market
+from .market import CurveKey, Market
 from .curve_history import CurveHistory, PCAResult
 from .market_history import (
     DiscountCurveKey,

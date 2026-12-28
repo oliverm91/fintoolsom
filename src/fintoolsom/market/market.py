@@ -25,6 +25,18 @@ if TYPE_CHECKING:
 _ONE_DAY = timedelta(days=1)
 
 
+@dataclass(frozen=True, slots=True)
+class CurveKey:
+    """Named auxiliary discount curve, independent of funding/index roles."""
+
+    name: str
+    currency: Currency
+
+    def __post_init__(self):
+        if not self.name.strip() or not isinstance(self.currency, Currency):
+            raise ValueError("A curve requires a name and a Currency")
+
+
 @dataclass(slots=True)
 class Market:
     t: date
@@ -43,7 +55,7 @@ class Market:
     #            index, implied from cross-currency products. Not the risk-free
     #            index's own currency, which discounts on the index's curve.
     # Collateralised discounting across currencies is not stored: get_dfs derives it.
-    curves: dict[Index | Currency, Curve] = field(default_factory=dict)
+    curves: dict[Index | Currency | CurveKey, Curve] = field(default_factory=dict)
     volatility_surfaces: dict[CurrencyPair, VolatilitySurface] = field(
         default_factory=dict
     )
@@ -107,7 +119,7 @@ class Market:
 
     # ── Curves ───────────────────────────────────────────────────────────────
 
-    def set_curve(self, key: Index | Currency, curve: Curve) -> None:
+    def set_curve(self, key: Index | Currency | CurveKey, curve: Curve) -> None:
         """Store `curve` under `key`, replacing any curve stored there.
 
         Under an ``Index`` the curve projects that index; under a ``Currency`` it
@@ -118,7 +130,7 @@ class Market:
         ------
         TypeError
             If `curve` is not a :class:`Curve`, or `key` is neither an ``Index`` nor
-            a ``Currency``.
+            a ``Currency`` nor a named ``CurveKey``.
         ValueError
             If the curve date differs from the market date, or if `key` is the
             currency of :attr:`risk_free_index`: that currency
@@ -128,9 +140,9 @@ class Market:
             raise TypeError(
                 f"Market curves must be Curve instances, got {type(curve).__name__}."
             )
-        if not isinstance(key, (Index, Currency)):
+        if not isinstance(key, (Index, Currency, CurveKey)):
             raise TypeError(
-                f"Market curves are keyed by Index or Currency, got {type(key).__name__}."
+                f"Market curves are keyed by Index or Currency or CurveKey, got {type(key).__name__}."
             )
         rfi = self.risk_free_index
         if isinstance(key, Currency) and rfi is not None and key == rfi.currency:

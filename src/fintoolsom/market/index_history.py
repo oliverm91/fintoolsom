@@ -268,6 +268,17 @@ class OvernightRateHistory(OvernightHistory, RateHistory):
         self._check_for_gaps()
         self._rebuild_index()
 
+    def set_realised_discounts(self, anchor, discounts):
+        """Pin compounded levels on simulated dates while retaining spot fixings."""
+        try:
+            level = self._level_on(anchor)
+        except KeyError:
+            level = 100.0
+        self._index_values[anchor] = level
+        for day, df in discounts.items():
+            self._index_values[day] = level / df
+        self._index_values = dict(sorted(self._index_values.items()))
+
     def _level_on(self, day: date) -> float:
         """Allow a valuation boundary inside a weekend or holiday accrual."""
         if day in self._index_values:

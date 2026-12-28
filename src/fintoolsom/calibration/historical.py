@@ -10,7 +10,16 @@ from ..market import CurveHistory, OvernightInterestPriceHistory
 from ..market.currencies import FX_RateData
 from ..market.index_history import RateHistory, PriceHistory
 from ..rates import DAY_BASE, Rate
-from ..models import GBM, CIR, Vasicek, OrnsteinUhlenbeck, SquareRoot, HullWhite1F
+from ..models import (
+    MertonJumpDiffusion,
+    HestonFX,
+    GBM,
+    CIR,
+    Vasicek,
+    OrnsteinUhlenbeck,
+    SquareRoot,
+    HullWhite1F,
+)
 from ..models.short_rate import GaussianModel
 from ..models.processes import B, factor_covariance
 from ..market.curve_history import maturity
@@ -66,6 +75,98 @@ def _observations(history, tenors, cutoff):
     return dates, values, dt, tenors
 
 
+def _realized_heston(model, values, dt, fixed, window=21):
+    """Moment estimates from trailing realized variance. Overlap biases persistence.
+
+    Use as indicative priors when a variance history is unavailable. The
+    method deliberately carries a diagnostic distinguishing it from MLE.
+    """
+    if values.ndim != 1 or (values <= 0).any() or len(dt) < 3 * window:
+        raise ValueError("Need at least 64 positive FX observations")
+    returns = np.diff(np.log(values))
+    log_drift = returns.sum() / dt.sum()
+    shocks = returns - log_drift * dt
+    kernel = np.ones(window)
+    variance = np.convolve(shocks**2, kernel, "valid") / np.convolve(
+        dt, kernel, "valid"
+    )
+    if np.ptp(variance) < 1e-12:
+        raise ValueError("Insufficient variance history")
+    step = dt[window:]
+    v = variance[:-1]
+    theta = fixed.get("theta", float(variance.mean()))
+
+    def errors(k):
+        return variance[1:] - theta - (v - theta) * np.exp(-float(k[0]) * step)
+
+    kappa = fixed.get("kappa")
+    if kappa is None:
+        kappa = least_squares(errors, [model.kappa], bounds=(1e-5, 50.0)).x[0]
+    err = errors([kappa])
+    scale = np.sqrt(np.maximum(v, 1e-12) * step)
+    zvar = err / scale
+    zspot = shocks[window:] / scale
+    if np.std(zvar) == 0 or np.std(zspot) == 0:
+        raise ValueError("Constant FX innovations")
+    rho = float(np.clip(np.corrcoef(zvar, zspot)[0, 1], -0.999, 0.999))
+    params = dict(
+        kappa=kappa,
+        theta=theta,
+        xi=float(np.sqrt(np.mean(zvar**2))),
+        v0=variance[-1],
+        rho=rho,
+        mu=log_drift + theta / 2,
+    )
+    fit = replace(model, **(params | fixed))
+    return (
+        fit,
+        err,
+        {
+            "variance_proxy": "trailing_realized",
+            "window": window,
+            "feller_margin": fit.feller_margin,
+        },
+    )
+
+
+def _merton_fit(model, values, dt, fixed):
+    """Irregular-step Gaussian mixture likelihood, truncating the Poisson tail."""
+    from scipy.special import logsumexp
+    from scipy.stats import poisson
+
+    names = [k for k in parameters(model) if k not in fixed]
+    if np.any(values <= 0) or len(dt) <= len(names):
+        raise ValueError(
+            "Need positive FX observations and more returns than parameters"
+        )
+    growth = np.diff(np.log(values))
+    n = np.arange(1 + int(poisson.isf(1e-13, max(100, fixed.get("lam", 0)) * dt.max())))
+
+    def evaluate(x):
+        m = replace(model, **(fixed | dict(zip(names, x))))
+        drift = (m.mu - m.compensator - m.sigma**2 / 2) * dt
+        variance = (dt[:, None] * m.sigma**2 + n * m.sigma_j**2).clip(min=1e-18)
+        error = growth[:, None] - drift[:, None] - n * m.mu_j
+        logs = poisson.logpmf(n, m.lam * dt[:, None]) - 0.5 * (
+            np.log(2 * np.pi * variance) + error**2 / variance
+        )
+        return m, growth - drift - m.lam * dt * m.mu_j, -logsumexp(logs, axis=1).mean()
+
+    x = []
+    if names:
+        fit = minimize(
+            lambda v: evaluate(v)[2],
+            [getattr(model, k) for k in names],
+            method="L-BFGS-B",
+            bounds=bounds(names).T,
+        )
+        if not fit.success:
+            raise ValueError(fit.message)
+        x = fit.x
+    m, errors, loss = evaluate(x)
+    return m, errors, {"negative_log_likelihood": float(loss)}
+
+
 def _series_fit(model, values, dt, method, fixed):
     if values.ndim != 1:
         if values.shape[1] != 1:
@@ -79,6 +180,10 @@ def _series_fit(model, values, dt, method, fixed):
         estimate, errors, info = _series_fit(proxy, values, dt, method, fixed)
         info["proxy_mean"] = estimate.theta
         return replace(model, a=estimate.a, sigma=estimate.sigma), errors, info
+    if isinstance(model, MertonJumpDiffusion):
+        if method != CalibrationMethod.MLE:
+            raise ValueError("Merton requires MLE")
+        return _merton_fit(model, values, dt, fixed)
     if isinstance(model, GBM):
         if np.any(values <= 0):
             raise ValueError("FX must be positive")
@@ -309,7 +414,11 @@ class HistoricalCalibrator:
         fixed = dict(fixed or {})
         check_fixed(model, fixed)
         dates, values, dt, tenors = _observations(history, tenors, as_of)
-        if self.method in (CalibrationMethod.OLS, CalibrationMethod.MLE):
+        if self.method == CalibrationMethod.REALIZED:
+            if not isinstance(model, HestonFX):
+                raise TypeError("Realized variance estimation requires HestonFX")
+            fitted, errors, diagnostics = _realized_heston(model, values, dt, fixed)
+        elif self.method in (CalibrationMethod.OLS, CalibrationMethod.MLE):
             fitted, errors, diagnostics = _series_fit(
                 model, values, dt, self.method, fixed
             )

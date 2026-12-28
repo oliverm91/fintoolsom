@@ -52,6 +52,7 @@ dev = [
 docs = [
     "furo>=2025.12.19",
     "ipykernel>=7.4.0",
+    "ipywidgets>=8.1,<9",
     "myst-nb>=1.4.0",
     "sphinx>=8.2,<9",
     "sphinx-copybutton>=0.5.2",

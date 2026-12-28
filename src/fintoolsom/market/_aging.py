@@ -191,12 +191,33 @@ def age_market(source: Market, future_date: date) -> Market:
     )
     _project_indexes(source, aged)
     _project_fx(source, aged)
-    elapsed = (future_date - source.t).days
+    roll_surfaces(source, aged)
+    return aged
+
+
+def roll_surfaces(source: Market, aged: Market, *, fx_policy="forward_variance"):
+    """Rebuild quoted smiles with the scenario foreign discount factors."""
+    elapsed = (aged.t - source.t).days
     for pair, surface in source.volatility_surfaces.items():
+        if callable(fx_policy):
+            aged.volatility_surfaces[pair] = fx_policy(pair)
+            continue
         foreign = aged.get_discount_curve(pair.base_currency)
-        aged.volatility_surfaces[pair] = surface.get_aged_surface(elapsed, foreign)
+        if fx_policy == "forward_variance":
+            rolled = surface.get_aged_surface(elapsed, foreign)
+        elif fx_policy == "sticky_delta":
+            rolled = type(surface)(
+                surface.days,
+                surface.deltas,
+                surface.vols.copy(),
+                foreign,
+                surface.interpolation_method,
+                **surface._interpolation_kwargs,
+            )
+        else:
+            raise ValueError("Unknown FX volatility policy")
+        aged.volatility_surfaces[pair] = rolled
     for index, surface in source.cap_floor_vol_surfaces.items():
         aged.cap_floor_vol_surfaces[index] = surface.get_aged_surface(elapsed)
     for index, cube in source.swaption_vol_cubes.items():
         aged.swaption_vol_cubes[index] = cube.get_aged_cube(elapsed)
-    return aged

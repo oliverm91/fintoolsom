@@ -14,6 +14,7 @@ class CalibrationMethod(StrEnum):
     MLE = "mle"
     KALMAN = "kalman"
     COVARIANCE = "covariance"
+    REALIZED = "realized"
 
 
 class ParameterSource(StrEnum):
@@ -64,6 +65,12 @@ def bounds(names, custom_bounds=None):
         "eta": (1e-8, 5.0),
         "rho": (-0.99999, 0.99999),
         "x0": (1e-9, 3.0),
+        "lam": (0.0, 100.0),
+        "sigma_j": (1e-6, 2.0),
+        "mu_j": (-2.0, 2.0),
+        "v0": (1e-7, 3.0),
+        "kappa": (1e-5, 50.0),
+        "xi": (1e-5, 5.0),
     }
     if custom_bounds:
         for k, pair in custom_bounds.items():

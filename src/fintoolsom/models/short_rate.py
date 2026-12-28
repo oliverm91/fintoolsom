@@ -11,7 +11,6 @@ from ..rates import Curve, DAY_BASE
 from .processes import (
     B,
     OrnsteinUhlenbeck,
-    PiecewiseVol,
     SquareRoot,
     VolParam,
     check_parameters,
@@ -23,6 +22,7 @@ from .processes import (
     is_piecewise_vol,
     joint_covariance,
     joint_covariance_interval,
+    vol_segments,
     vol_value,
 )
 
@@ -176,20 +176,24 @@ class GaussianModel(ShortRateModel):
                 float(t0),
                 float(t1_arr),
             )
-        flat = np.array(
-            [
-                integral_variance_interval(
-                    self.speeds,
-                    self.vol_schedules,
-                    self.factor_correlation,
-                    float(t0),
-                    float(u),
-                )
-                for u in t1_arr.reshape(-1)
-            ],
-            dtype=float,
-        )
-        return flat.reshape(t1_arr.shape)
+        # Integrate each constant-covariance segment for all maturities.
+        # Truncation at zero excludes segments beyond a given maturity.
+        result = np.zeros_like(t1_arr)
+        if not t1_arr.size:
+            return result
+        if np.any(t1_arr < t0):
+            raise ValueError("Negative variance interval")
+        for left, right, sigma in vol_segments(
+            self.vol_schedules, float(t0), float(t1_arr.max())
+        ):
+            cov = self.factor_correlation * np.outer(sigma, sigma)
+            result += integral_variance(
+                self.speeds, cov, np.maximum(t1_arr - left, 0.0)
+            )
+            result -= integral_variance(
+                self.speeds, cov, np.maximum(t1_arr - right, 0.0)
+            )
+        return result
 
     def variance(self, t):
         return self.variance_between(0.0, t)

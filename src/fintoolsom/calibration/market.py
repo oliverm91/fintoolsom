@@ -8,7 +8,7 @@ from typing import Sequence
 import numpy as np
 from scipy.optimize import brentq, least_squares
 
-from ..models import CIR, G2PlusPlus, GBM, HullWhite1F
+from ..models import CIR, G2PlusPlus, GBM, HullWhite1F, HestonFX, MertonJumpDiffusion
 from ..models.processes import (
     B,
     PiecewiseVol,
@@ -171,13 +171,15 @@ def fx_total_log_variance(
     foreign: GaussianModel,
     correlation: np.ndarray,
     expiry: float,
+    *,
+    start: float = 0.0,
 ) -> float:
-    """Exact total log-variance of ``S(T)`` under domestic ``T``-forward measure."""
-    if expiry <= 0.0:
+    """Gaussian part of log-variance under domestic T-forward measure, excluding jumps."""
+    if expiry <= start:
         return 0.0
     all_vols = (fx_model.sigma, *domestic.vol_schedules, *foreign.vol_schedules)
     total = 0.0
-    for u0, u1, sig in vol_segments(all_vols, 0.0, expiry):
+    for u0, u1, sig in vol_segments(all_vols, start, expiry):
         sig_fx = float(sig[0])
         rate_var, cross = _fx_rate_components(
             domestic, foreign, correlation, u0, u1, expiry
@@ -225,7 +227,7 @@ class MarketCalibrator:
             for q in instruments
         ):
             raise ValueError("Need non-negative target prices and positive weights")
-        if isinstance(model, GBM):
+        if isinstance(model, (GBM, HestonFX)):
             fixed.setdefault("mu", model.mu)
         elif model.shifted:
             if curve is not None:
@@ -234,7 +236,9 @@ class MarketCalibrator:
                 raise ValueError("Provide an initial curve to anchor the model")
             curve = model.curve
         fit_discounts = (
-            curve is not None and not isinstance(model, GBM) and not model.shifted
+            curve is not None
+            and not isinstance(model, (GBM, HestonFX))
+            and not model.shifted
         )
         if fit_discounts:
             if tenors is None:
@@ -249,7 +253,7 @@ class MarketCalibrator:
                 raise ValueError("Provide positive year fractions for the curve fit")
             dfs = curve_df(curve, tenors)
             zeros = -np.log(dfs) / tenors
-        if not isinstance(model, GBM) and curve is None and not instruments:
+        if not isinstance(model, (GBM, HestonFX)) and curve is None and not instruments:
             raise ValueError("Provide a curve or option prices to calibrate rates")
         params = parameters(model)
         if market_parameters is None:
@@ -313,6 +317,12 @@ class MarketCalibrator:
         values = []
         if names:
             lo, hi = default_bounds(names, custom_bounds=bounds)
+            if (
+                isinstance(model, HestonFX)
+                and "theta" in names
+                and not (bounds and "theta" in bounds)
+            ):
+                lo[names.index("theta")] = 1e-7
             if isinstance(model, CIR) and "theta" in names:
                 idx = names.index("theta")
                 if not (bounds and "theta" in bounds):
@@ -346,6 +356,8 @@ class MarketCalibrator:
                 evaluations=int(fit.nfev),
             )
         fitted = candidate(values)
+        if isinstance(fitted, HestonFX):
+            info["feller_margin"] = fitted.feller_margin
         info.update(_instrument_diagnostics(fitted, instruments))
         sources = {k: ParameterSource.FIXED for k in params}
         for k in names:
@@ -356,7 +368,7 @@ class MarketCalibrator:
             )
         if getattr(fitted, "shifted", False):
             sources["shift"] = ParameterSource.MARKET
-        if isinstance(model, GBM):
+        if isinstance(model, (GBM, HestonFX)):
             sources["carry"] = ParameterSource.MARKET
         errors = residual(values)
         if not np.all(np.isfinite(errors)):
@@ -432,7 +444,9 @@ class MarketCalibrator:
             elif f_hi <= 0.0:
                 sig_star = max_sigma
             else:
-                sig_star = float(brentq(obj, min_sigma, max_sigma, xtol=1e-11, maxiter=120))
+                sig_star = float(
+                    brentq(obj, min_sigma, max_sigma, xtol=1e-11, maxiter=120)
+                )
             solved.append(sig_star)
 
         pw_sig = PiecewiseVol(knots, tuple(solved))
@@ -491,8 +505,10 @@ class MarketCalibrator:
         if not isinstance(model, (HullWhite1F, G2PlusPlus)):
             raise TypeError("calibrate_piecewise supports HullWhite1F and G2PlusPlus")
         knots = tuple(float(k) for k in knots)
-        if not knots or any(k <= 0 for k in knots) or any(
-            k1 <= k0 for k0, k1 in zip(knots, knots[1:])
+        if (
+            not knots
+            or any(k <= 0 for k in knots)
+            or any(k1 <= k0 for k0, k1 in zip(knots, knots[1:]))
         ):
             raise ValueError("knots must be strictly increasing positive times")
         instruments = tuple(instruments)
@@ -572,18 +588,24 @@ class MarketCalibrator:
                 kwargs[k] = float(x[pos])
                 pos += 1
             if n_sig:
-                kwargs["sigma"] = PiecewiseVol(knots, tuple(float(v) for v in x[pos : pos + n_sig]))
+                kwargs["sigma"] = PiecewiseVol(
+                    knots, tuple(float(v) for v in x[pos : pos + n_sig])
+                )
                 pos += n_sig
             if n_eta:
                 if fit_eta_piecewise:
-                    kwargs["eta"] = PiecewiseVol(knots, tuple(float(v) for v in x[pos : pos + n_eta]))
+                    kwargs["eta"] = PiecewiseVol(
+                        knots, tuple(float(v) for v in x[pos : pos + n_eta])
+                    )
                 else:
                     kwargs["eta"] = float(x[pos])
             return replace(anchored, **kwargs)
 
         def residual(x: np.ndarray) -> np.ndarray:
             cand = build(x)
-            res = [(float(q.value(cand)) - float(q.price)) * q.weight for q in instruments]
+            res = [
+                (float(q.value(cand)) - float(q.price)) * q.weight for q in instruments
+            ]
             if smoothness_weight > 0.0:
                 if n_sig > 1:
                     s_vec = x[n_scalar : n_scalar + n_sig]
@@ -613,7 +635,11 @@ class MarketCalibrator:
         param_labels = (
             list(scalar_free)
             + [f"sigma_{i}" for i in range(n_sig)]
-            + ([f"eta_{i}" for i in range(n_eta)] if fit_eta_piecewise else (["eta"] if n_eta else []))
+            + (
+                [f"eta_{i}" for i in range(n_eta)]
+                if fit_eta_piecewise
+                else (["eta"] if n_eta else [])
+            )
         )
         diag = {
             "knots": knots,
@@ -674,11 +700,14 @@ class MarketCalibrator:
         joint domestic-rate + foreign-rate + FX simulation reproduces market FX
         option prices across all quoted expiries.
         """
+        if isinstance(fx_model, (HestonFX, MertonJumpDiffusion)):
+            raise TypeError("Use smile calibration for non-Gaussian FX")
         options = sorted(fx_options, key=lambda o: o.expiry)
         if not options:
             raise ValueError("Provide at least one FXOption")
 
         if not piecewise:
+
             def res_scalar(v):
                 cand = replace(fx_model, sigma=float(v[0]))
                 out = []
@@ -764,7 +793,9 @@ class MarketCalibrator:
             elif f_hi <= 0.0:
                 sig_star = max_sigma
             else:
-                sig_star = float(brentq(obj, min_sigma, max_sigma, xtol=1e-11, maxiter=120))
+                sig_star = float(
+                    brentq(obj, min_sigma, max_sigma, xtol=1e-11, maxiter=120)
+                )
             solved.append(sig_star)
 
         fitted = replace(fx_model, sigma=PiecewiseVol(knots, tuple(solved)))
@@ -827,7 +858,9 @@ class HybridCalibrator:
         from ..market import CurveHistory
 
         method = self.method or (
-            CalibrationMethod.COVARIANCE
+            CalibrationMethod.REALIZED
+            if isinstance(model, HestonFX)
+            else CalibrationMethod.COVARIANCE
             if isinstance(history, CurveHistory) and not isinstance(model, CIR)
             else CalibrationMethod.MLE
         )
@@ -845,7 +878,11 @@ class HybridCalibrator:
             # Models with no deterministic shift can only approximate the
             # initial discount curve. Refit the level and long-run mean.
             market_parameters = ()
-            if curve is not None and not isinstance(model, GBM) and not model.shifted:
+            if (
+                curve is not None
+                and not isinstance(model, (GBM, HestonFX))
+                and not model.shifted
+            ):
                 market_parameters = tuple(
                     name
                     for name in ("r0", "x0", "theta")

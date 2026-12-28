@@ -3,6 +3,7 @@
 import numpy as np
 
 from ..market.curve_history import maturity
+from ..models import HestonFX
 from ..models.processes import B
 from ..models.short_rate import GaussianModel
 from ..rates import DAY_BASE
@@ -60,6 +61,19 @@ def estimate_correlation(models, history, tenors, *, collateral=None):
     for pair in models.fx:
         quotes = factors[pair].historic_data
         values = np.array([quotes[d].value for d in days])
-        append(np.diff(np.log(values))[:, None], np.eye(1))
+        returns = np.diff(np.log(values))
+        model = models.fx[pair]
+        if isinstance(model, HestonFX):
+            # Backward-looking variance innovations are a noisy observable proxy.
+            if len(returns) < 10:
+                raise ValueError("Need at least ten returns for Heston correlation")
+            lagged = np.r_[0.0, returns[:-1] ** 2 / dt[:-1]]
+            proxy = returns**2 / dt - lagged
+            append(
+                np.column_stack([returns, proxy]),
+                np.array([[1.0, 0.0], [model.rho, np.sqrt(1 - model.rho**2)]]),
+            )
+        else:
+            append(returns[:, None], np.eye(1))
     shocks = np.column_stack(blocks)
     return shocks.T @ shocks

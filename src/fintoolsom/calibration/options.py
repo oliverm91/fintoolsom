@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 import math
 
@@ -73,6 +73,21 @@ class FXOption:
     weight: float = 1.0
     vega: float | None = None
     implied_vol: float | None = None
+    rate_dynamics: tuple | None = None
+
+    def with_rates(self, domestic, foreign, correlation):
+        """Rate drivers first, FX spot last, plus variance last for Heston."""
+        from ..models.processes import covariance_root
+
+        matrix = np.array(correlation, float, copy=True)
+        if (
+            matrix.ndim != 2
+            or matrix.shape[0] != matrix.shape[1]
+            or not np.allclose(np.diag(matrix), 1.0)
+        ):
+            raise ValueError("Invalid correlation")
+        covariance_root(matrix)
+        return replace(self, rate_dynamics=(domestic, foreign, matrix))
 
     @classmethod
     def from_market(
@@ -108,7 +123,9 @@ class FXOption:
             if total_std > 0
             else 0.0
         )
-        raw_vega = float(df * forward * math.sqrt(time) * _INV_SQRT_2PI * math.exp(-0.5 * d1 * d1))
+        raw_vega = float(
+            df * forward * math.sqrt(time) * _INV_SQRT_2PI * math.exp(-0.5 * d1 * d1)
+        )
         if weight is None:
             w = 1.0 / max(raw_vega, 1e-12) if vega_weighted else 1.0
         else:
@@ -125,15 +142,75 @@ class FXOption:
             implied_vol=vol,
         )
 
+    @classmethod
+    def smile_from_market(
+        cls, market, pair, expiries, *, deltas=None, vega_weighted=True
+    ):
+        """Use quoted spot put deltas. Interpolate log strikes at off-grid tenors."""
+        surface = market.get_volatility_surface(pair)
+        cols = list(surface.deltas)
+        targets = []
+        for expiry in expiries:
+            days = (expiry - market.t).days
+            fwd = market.get_future_fx_rate(expiry, pair).value
+            for delta in cols if deltas is None else deltas:
+                j = cols.index(delta)
+                k = np.interp(days, surface.days, surface.log_moneyness[:, j])
+                targets.append(
+                    cls.from_market(
+                        market,
+                        pair,
+                        expiry,
+                        fwd * np.exp(k),
+                        is_call=k >= 0,
+                        vega_weighted=vega_weighted,
+                    )
+                )
+        return tuple(targets)
+
     def value(self, model):
+        if self.rate_dynamics is not None:
+            from ..models import HestonFX, MertonJumpDiffusion, GBM
+            from .market import fx_total_log_variance
+
+            dom, foreign, corr = self.rate_dynamics
+            args = (self.expiry, self.forward, self.strike, self.df, self.is_call)
+            if isinstance(model, HestonFX):
+                n = len(dom.speeds) + len(foreign.speeds)
+                if corr.shape != (n + 2, n + 2) or np.any(corr[:n, n:]):
+                    raise ValueError(
+                        "Heston Fourier pricing requires FX drivers independent of rates"
+                    )
+                var = fx_total_log_variance(
+                    GBM(sigma=0.0), dom, foreign, corr[:-1, :-1], self.expiry
+                )
+                return model.option_price(*args, rate_variance=var)
+            var = fx_total_log_variance(model, dom, foreign, corr, self.expiry)
+            if isinstance(model, MertonJumpDiffusion):
+                return model.option_price(*args, diffusion_variance=var)
+            return float(
+                self.df
+                * black_price(self.forward, self.strike, np.sqrt(var), self.is_call)
+            )
+        if hasattr(model, "option_price"):
+            return model.option_price(
+                self.expiry, self.forward, self.strike, self.df, self.is_call
+            )
         if self.df <= 0 or self.expiry < 0:
             raise ValueError("Invalid FX discount factor or expiry")
         total_std = math.sqrt(max(model.integrated_variance(0.0, self.expiry), 0.0))
-        return float(self.df * black_price(self.forward, self.strike, total_std, self.is_call))
+        return float(
+            self.df * black_price(self.forward, self.strike, total_std, self.is_call)
+        )
 
     def implied_vol_from_price(self, pv: float) -> float:
         return shifted_black_implied_vol(
-            pv / self.df, self.forward, self.strike, self.expiry, self.is_call, shift=0.0
+            pv / self.df,
+            self.forward,
+            self.strike,
+            self.expiry,
+            self.is_call,
+            shift=0.0,
         )
 
 
@@ -290,9 +367,7 @@ class CapFloor:
         sh = (
             float(shift)
             if shift is not None
-            else (
-                market.get_cap_floor_vol_surface(index).shift if vol is None else 0.0
-            )
+            else (market.get_cap_floor_vol_surface(index).shift if vol is None else 0.0)
         )
         vega_unit = 1e-4 if vt == RateVolType.NORMAL else 0.01
         raw_vega = abs(greeks.vega) / vega_unit
@@ -384,9 +459,7 @@ class CapFloor:
         sh = (
             float(shift)
             if shift is not None
-            else (
-                market.get_cap_floor_vol_surface(index).shift if vol is None else 0.0
-            )
+            else (market.get_cap_floor_vol_surface(index).shift if vol is None else 0.0)
         )
         vega_unit = 1e-4 if vt == RateVolType.NORMAL else 0.01
         raw_vega = abs(g.vega) / vega_unit
@@ -580,9 +653,7 @@ class Swaption:
         sh = (
             float(shift)
             if shift is not None
-            else (
-                market.get_swaption_vol_cube(index).shift if vol is None else 0.0
-            )
+            else (market.get_swaption_vol_cube(index).shift if vol is None else 0.0)
         )
         vega_unit = 1e-4 if vt == RateVolType.NORMAL else 0.01
         raw_vega = abs(g.vega) / vega_unit

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 
@@ -12,8 +12,12 @@ from ..market import (
     Market,
     OvernightInterestPriceHistory,
     OvernightRateHistory,
+    OvernightRateIndex,
+    OvernightInterestPriceIndex,
+    TermRateIndex,
+    TermRateHistory,
 )
-from ..models import CIR
+from ..models import CIR, HestonFX, MertonJumpDiffusion
 from ..models.processes import (
     B,
     _B_integral,
@@ -74,7 +78,8 @@ class _Dynamics:
     def __init__(self, models, market, measure, end):
         self.market = market
         self.measure = measure
-        self.fx = dict(models.fx)
+        self.pricing_fx = dict(models.fx)
+        self.fx = models.fx | (models.physical_fx if measure == "P" else {})
         drivers = models.drivers
         if not drivers:
             raise ValueError("Register at least one model")
@@ -87,6 +92,8 @@ class _Dynamics:
         self.drift = np.zeros(n)
         self._quanto_links = []  # (foreign_driver_idx, fx_driver_idx)
         self.curves = {}
+        self.overlays = {}
+        self.physical_drift = np.zeros(n)
         self.cir = {}
         self.uf = None
         self.funding = market.risk_free_index
@@ -114,6 +121,10 @@ class _Dynamics:
                     self.vols[idx] = sched
                     self.sigma[idx] = vol_value(sched, 0.0)
                 self.x0[indices] = model.initial_state
+            if measure == "P" and key in models.physical:
+                speed, mean = models.physical[key]
+                self.speeds[indices] = speed
+                self.physical_drift[indices] = speed * mean
             signs = np.ones(len(indices))
             if node.base_curve is None:
                 if model.shifted:
@@ -127,6 +138,21 @@ class _Dynamics:
                 self.uf_index = first
                 continue
             else:
+                if node.base_curve in self.overlays or (
+                    node.base_curve == Currency.CLF and models.inflation
+                ):
+                    # Published UF levels define the real curve only after
+                    # inflation is populated. Apply residual spreads in DAG order.
+                    if not isinstance(model, GaussianModel) or not model.shifted:
+                        raise ValueError("UF overlays require shifted Gaussian spreads")
+                    residual = node.transformation.extract(
+                        initial, market.curves[node.base_curve]
+                    )
+                    self.overlays[key] = (
+                        node,
+                        _CurveDynamics(model.fit_curve(residual), indices, signs),
+                    )
+                    continue
                 base = self.curves[node.base_curve]
                 if not all(
                     isinstance(m, GaussianModel) and m.shifted
@@ -141,7 +167,8 @@ class _Dynamics:
                     signs, signs
                 )
                 joint_vols = [self.vols[idx] for idx in indices]
-                model = _JointCurve(initial, self.speeds[indices], joint_vols, signed_corr)
+                pricing_speeds = np.r_[base.model.speeds, model.speeds]
+                model = _JointCurve(initial, pricing_speeds, joint_vols, signed_corr)
             self.curves[key] = _CurveDynamics(model, indices, signs)
 
         for key, initial in market.curves.items():
@@ -177,8 +204,11 @@ class _Dynamics:
                 raise ValueError("Missing foreign discount curve")
             k = drivers.index((pair, 0))
             self.fx_indices[pair] = k
-            self.vols[k] = fx.sigma
-            self.sigma[k] = vol_value(fx.sigma, 0.0)
+            if isinstance(fx, HestonFX):
+                self.x0[k + 1] = fx.v0
+            else:
+                self.vols[k] = fx.sigma
+                self.sigma[k] = vol_value(fx.sigma, 0.0)
             if measure == "Q":
                 indices = self.curves[pair.base_currency].indices
                 if foreign_drivers.intersection(indices) or set(
@@ -189,6 +219,9 @@ class _Dynamics:
                     )
                 foreign_drivers.update(indices)
                 for i in indices:
+                    if isinstance(fx, HestonFX):
+                        # These adjustments depend on variance at the step start.
+                        continue
                     self._quanto_links.append((i, k))
                     self.drift[i] = (
                         -self.sigma[i] * self.correlation[i, k] * self.sigma[k]
@@ -242,6 +275,29 @@ class _Dynamics:
             new = state * np.exp(-self.speeds * dt) + dw + drift_x
             integral = state * b + di + drift_int
             fx_shocks = dw
+        for pair, fx in self.fx.items():
+            if not isinstance(fx, HestonFX):
+                continue
+            k = self.fx_indices[pair]
+            v = state[:, k + 1]
+            new[:, k + 1], fx_shocks[:, k] = fx.qe_step(
+                v, dt, dw[:, k] / np.sqrt(dt), dw[:, k + 1] / np.sqrt(dt)
+            )
+            if self.measure == "Q":
+                # Left endpoint approximation for stochastic quanto drift.
+                for i in self.curves[pair.base_currency].indices:
+                    shift = (
+                        -self.correlation[i, k]
+                        * vol_value(self.vols[i], t)
+                        * np.sqrt(v)
+                    )
+                    new[:, i] += b[i] * shift
+                    integral[:, i] += _B_integral(self.speeds[i], dt) * shift
+        if self.physical_drift.any():
+            new += b * self.physical_drift
+            integral += self.physical_drift * np.array(
+                [_B_integral(a, dt) for a in self.speeds]
+            )
         for i, model in self.cir.items():
             new[:, i] = model.transition(state[:, i], dt, rng)
             # Exact marginal CIR transitions with trapezoidal integrated rates.
@@ -260,6 +316,18 @@ class Simulation:
     drivers: tuple
     _dynamics: _Dynamics
 
+    @property
+    def measure(self):
+        return self._dynamics.measure
+
+    @property
+    def initial_market(self):
+        return self._dynamics.market
+
+    @property
+    def n_paths(self):
+        return len(self.states[self.dates[0]])
+
     def _curves(self, day, path):
         dynamics = self._dynamics
         return {
@@ -267,7 +335,7 @@ class Simulation:
             for k, c in dynamics.curves.items()
         }
 
-    def get_market(self, day, path=0):
+    def get_market(self, day, path=0, *, fx_policy="forward_variance"):
         """Return an independent Market including grid fixings up to day."""
         if day not in self.states:
             raise KeyError(day)
@@ -284,6 +352,26 @@ class Simulation:
             interest_rates=deepcopy(original.interest_rates),
             fx_history={p: h.copy() for p, h in original.fx_history.items()},
         )
+        for index in curves:
+            if (
+                isinstance(
+                    index,
+                    (OvernightRateIndex, OvernightInterestPriceIndex, TermRateIndex),
+                )
+                and index.name.upper() not in market.indexes_history
+            ):
+                if isinstance(index, OvernightInterestPriceIndex):
+                    market.add_index(
+                        OvernightInterestPriceHistory(index, {original.t: 100.0})
+                    )
+                else:
+                    market.add_index(
+                        (
+                            TermRateHistory
+                            if isinstance(index, TermRateIndex)
+                            else OvernightRateHistory
+                        )(index)
+                    )
         for d in self.dates:
             if d > day:
                 break
@@ -299,11 +387,21 @@ class Simulation:
                 if index not in step_curves:
                     continue
                 if isinstance(history, OvernightInterestPriceHistory):
-                    levels = original.indexes_history[name].values
+                    levels = history.values
                     if original.t in levels:
                         history.add_value(
                             d, levels[original.t] / self.discounts[index][d][path]
                         )
+                elif isinstance(
+                    history, TermRateHistory
+                ) and not index.calendar.is_holiday(d):
+                    start = index.calendar.add_business_days(d, index.spot_lag)
+                    history.add_rate(
+                        d,
+                        step_curves[index].get_forward_rate(
+                            start, index.get_maturity(start), index.rate_convention
+                        ),
+                    )
                 elif isinstance(
                     history, OvernightRateHistory
                 ) and not index.calendar.is_holiday(d):
@@ -311,10 +409,48 @@ class Simulation:
                         d, index.get_maturity(d), index.rate_convention
                     )
                     history.add_rate(d, rate)
+        for history in market.indexes_history.values():
+            if (
+                isinstance(history, OvernightRateHistory)
+                and history.index in self.discounts
+            ):
+                # Realised wealth on the grid comes from simulated short-rate
+                # integrals. A succession of daily forwards would give a different
+                # result, particularly on sparse grids.
+                history.set_realised_discounts(
+                    original.t,
+                    {
+                        d: float(self.discounts[history.index][d][path])
+                        for d in self.dates
+                        if d <= day
+                    },
+                )
         if dynamics.uf:
             dynamics.uf.populate(
                 market, path, self.states[day][path, dynamics.uf_index]
             )
+        for key, (node, cd) in dynamics.overlays.items():
+            residual = cd.curve_at(cd.model.curve, day, self.states[day][path])
+            market.set_curve(
+                key,
+                node.transformation.reconstruct(
+                    market.curves[node.base_curve], residual
+                ),
+            )
+        from ..market._aging import roll_surfaces
+
+        if fx_policy in ("sticky_strike", "model"):
+            from .surfaces import scenario_surface
+
+            roll_surfaces(
+                original,
+                market,
+                fx_policy=lambda pair: scenario_surface(
+                    self, market, pair, path, fx_policy
+                ),
+            )
+        else:
+            roll_surfaces(original, market, fx_policy=fx_policy)
         return market
 
     def get_markets(self, path=0):
@@ -334,8 +470,32 @@ class MarketSimulator:
     def __init__(self, models: ModelSet):
         self.models = models
 
+    def simulate_blocks(
+        self, market, dates, n_paths, *, block_size=1024, seed=None, **kwargs
+    ):
+        """Yield independent chunks using reproducible spawned random streams."""
+        if min(n_paths, block_size) <= 0:
+            raise ValueError("Positive path counts required")
+        sequence = np.random.SeedSequence(seed)
+        dates = tuple(dates)
+        for offset in range(0, n_paths, block_size):
+            yield self.simulate(
+                market,
+                dates,
+                min(block_size, n_paths - offset),
+                seed=sequence.spawn(1)[0],
+                **kwargs,
+            )
+
     def simulate(
-        self, market: Market, dates, n_paths=1, *, measure="Q", seed=None
+        self,
+        market: Market,
+        dates,
+        n_paths=1,
+        *,
+        measure="Q",
+        seed=None,
+        max_step_days=None,
     ) -> Simulation:
         """Simulate at strictly increasing future dates, inserting CPI releases.
 
@@ -343,6 +503,8 @@ class MarketSimulator:
         use integrated funding rates for FX carry. Curves are re-anchored at the
         supplied close for every shifted model.
         """
+        if getattr(dates, "as_of", market.t) != market.t:
+            raise ValueError("Simulation grid and market as-of dates differ")
         dates = tuple(dates)
         if not dates or any(d <= p for d, p in zip(dates, (market.t, *dates))):
             raise ValueError("Expected strictly increasing future dates")
@@ -366,6 +528,21 @@ class MarketSimulator:
         )
         requested = set(dates)
         grid = sorted(requested.union(dynamics.uf.releases if dynamics.uf else ()))
+        if max_step_days is None and any(
+            isinstance(f, HestonFX) for f in dynamics.fx.values()
+        ):
+            max_step_days = 7
+        if max_step_days is not None:
+            if not isinstance(max_step_days, int) or max_step_days < 1:
+                raise ValueError("Positive max_step_days required")
+            grid = sorted(
+                set(grid).union(
+                    market.t + timedelta(days=i)
+                    for i in range(
+                        max_step_days, (dates[-1] - market.t).days, max_step_days
+                    )
+                )
+            )
         previous = market.t
         roots = {}
         for day in grid:
@@ -384,7 +561,13 @@ class MarketSimulator:
                     if measure == "Q"
                     else fx.mu * dt
                 )
-                fx_var = fx.integrated_variance(t, end)
+                fx_var = (
+                    0.0 if isinstance(fx, HestonFX) else fx.integrated_variance(t, end)
+                )
+                if isinstance(fx, MertonJumpDiffusion):
+                    fx_shocks[:, dynamics.fx_indices[p]] += fx.jump_step(
+                        dt, rng, n_paths
+                    )
                 cash[p] = cash[p] * np.exp(
                     drift - 0.5 * fx_var + fx_shocks[:, dynamics.fx_indices[p]]
                 )

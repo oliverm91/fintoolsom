@@ -89,14 +89,7 @@ class Calculator:
     @staticmethod
     def valuate(
         instrument: (
-            Forward
-            | NDF
-            | Option
-            | Swap
-            | Caplet
-            | CapFloorOption
-            | Collar
-            | Swaption
+            Forward | NDF | Option | Swap | Caplet | CapFloorOption | Collar | Swaption
         ),
         market: Market,
         currency: Currency,
@@ -149,6 +142,14 @@ class Calculator:
         if isinstance(instrument, Swaption):
             return _rate_options.get_swaption_mtm(instrument, market, currency)
 
+        from ...portfolio.positions import Position, BondPosition
+
+        if isinstance(instrument, BondPosition):
+            return instrument.valuate(market, currency)
+        if isinstance(instrument, Position):
+            return instrument.quantity * Calculator.valuate(
+                instrument.instrument, market, currency
+            )
         raise NotImplementedError(
             f"No valuation routing implemented for instrument type {type(instrument).__name__}."
         )
