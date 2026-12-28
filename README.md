@@ -18,6 +18,13 @@ and explore [20 runnable examples](docs/cookbook.md), including the
 [USD-to-CLP bond hedge](docs/recipes/hedging.md). The site also includes
 financial methodology, a bilingual glossary and a searchable Python API.
 
+### Market data for portfolio valuation
+
+Download the Bloomberg history separately and save it as `dev_data/data.csv`
+before running the portfolio notebook or the calibration example. You can keep
+`dev_data/data.parquet` as a local copy of the same data. Git ignores both files.
+The download and CSV layout are described in the [market data guide](dev_data/README.md#cierres-de-bloomberg).
+
 ## Packages
 
 | Package | Contents |

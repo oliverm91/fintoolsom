@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import warnings
 
+from dev_data.bloomberg import BloombergHistory
 from dev_data.build_quotes import build_quotes
 from fintoolsom.curve_builder import RedundantQuoteWarning, build_curves
 from fintoolsom.market import (
@@ -48,17 +49,17 @@ def _build_chunk(args):
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore",
-            message=r"5 quote\(s\) own no pillar",
             category=RedundantQuoteWarning,
         )
         for day, quotes in chunk_items:
-            sofr_val, usdclp_val, uf_val = rows_subset[day]
+            sofr_val, usdclp_val, uf_levels = rows_subset[day]
             sofr = Rate(SOFR_CONVENTION, sofr_val)
             market = Market(day, risk_free_index=ICP)
             market.add_index(OvernightInterestPriceHistory(ICP, {day: icp_by_day[day]}))
             market.add_index(OvernightRateHistory(SOFR, {day: sofr}))
             market.add_fx_rate(day, FX_Rate(usdclp, usdclp_val))
-            market.add_fx_rate(day, FX_Rate(ufclp, uf_val))
+            for d, value in uf_levels.items():
+                market.add_fx_rate(d, FX_Rate(ufclp, value))
             build_curves(quotes, market)
             for k in list(market.curves):
                 market.curves[k] = _strip_precalc(market.curves[k])
@@ -70,30 +71,54 @@ def build_markets(
     *,
     max_workers: int | None = None,
     full_icp_history: bool = True,
+    bloomberg: BloombergHistory | None = None,
+    dates: tuple[date, ...] | None = None,
 ) -> dict[date, Market]:
-    """Bootstrap ICP, SOFR and USD under ICP for every quote date, in order.
+    """Bootstrap historical markets, optionally from Bloomberg and for selected dates.
 
     Uses a process pool when ``max_workers != 1`` and multiple dates are built,
     falling back seamlessly to sequential execution if multiprocessing is
     unavailable. Set ``full_icp_history=False`` when feeding directly into
     :class:`MarketHistory` (which merges daily ICP levels chronologically).
     """
-    with OBSERVATIONS.open(encoding="utf-8", newline="") as source:
-        rows = {date.fromisoformat(row["date"]): row for row in csv.DictReader(source)}
-
-    quotes_by_day = build_quotes()
-    items = list(quotes_by_day.items())
-    icp_by_day: dict[date, float] = {}
-    rows_slim: dict[date, tuple[float, float, float]] = {}
-    for day, _ in items:
-        row = rows[day]
-        icp_by_day[day] = float(row["icp_proxy"])
-        sofr_date = date.fromisoformat(row["sofr_input_date"])
-        rows_slim[day] = (
-            float(rows[sofr_date]["sofr"]),
-            float(row["usdclp"]),
-            float(row["uf"]),
-        )
+    if bloomberg is None:
+        with OBSERVATIONS.open(encoding="utf-8", newline="") as source:
+            rows = {
+                date.fromisoformat(row["date"]): row for row in csv.DictReader(source)
+            }
+        quotes_by_day = build_quotes()
+        icp_by_day = {day: float(rows[day]["icp_proxy"]) for day in quotes_by_day}
+        items = [
+            (day, quotes_by_day[day])
+            for day in (quotes_by_day if dates is None else dates)
+        ]
+        rows_slim = {
+            day: (
+                float(rows[date.fromisoformat(rows[day]["sofr_input_date"])]["sofr"]),
+                float(rows[day]["usdclp"]),
+                {day: float(rows[day]["uf"])},
+            )
+            for day, _ in items
+        }
+    else:
+        eligible = set(bloomberg.dates)
+        selected = sorted(eligible if dates is None else set(dates))
+        if missing := set(selected) - eligible:
+            raise ValueError(f"Incomplete Bloomberg market dates: {sorted(missing)}")
+        icp_by_day = {
+            day: row["CLICP Index"]
+            for day, row in bloomberg.rows.items()
+            if "CLICP Index" in row
+        }
+        items = [(day, bloomberg.quotes(day)) for day in selected]
+        rows_slim = {
+            day: (
+                bloomberg.rows[day]["SOFRRATE Index"] / 100,
+                bloomberg.rows[day]["USDCLP Curncy"],
+                bloomberg.known_uf(day),
+            )
+            for day in selected
+        }
 
     n_workers = (
         min(os.cpu_count() or 1, 8) if max_workers is None else max(1, int(max_workers))
@@ -127,10 +152,11 @@ def build_markets(
 
     if full_icp_history:
         running_icp: dict[date, float] = {}
-        for day in sorted(markets):
+        for day in sorted(icp_by_day):
             running_icp[day] = icp_by_day[day]
-            markets[day].add_index(
-                OvernightInterestPriceHistory(ICP, running_icp.copy())
-            )
+            if day in markets:
+                markets[day].add_index(
+                    OvernightInterestPriceHistory(ICP, running_icp.copy())
+                )
 
     return dict(sorted(markets.items()))

@@ -15,7 +15,6 @@ from datetime import date
 from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
 from fintoolsom.market import (
     CapFloorVolQuote,
-    CapFloorVolSurface,
     Currency,
     CurrencyPair,
     Market,
@@ -173,9 +172,14 @@ def build_icp_swaption_quotes(as_of: date, icp) -> list[SwaptionVolQuote]:
 
 
 def attach_synthetic_vols(
-    market: Market, icp, sofr, usdclp: CurrencyPair
+    market: Market,
+    icp,
+    sofr,
+    usdclp: CurrencyPair,
+    *,
+    fx_surface: VolatilitySurface | None = None,
 ) -> dict[str, object]:
-    """Build and attach synthetic SOFR, ICP, and USDCLP vol objects onto ``market``."""
+    """Attach synthetic rate vols and use the supplied FX surface when available."""
     as_of = market.t
     sofr_swaption_quotes = build_sofr_swaption_quotes(as_of, sofr)
     sofr_cap_quotes = build_sofr_cap_quotes(as_of, sofr)
@@ -190,13 +194,15 @@ def attach_synthetic_vols(
     icp_cube = SwaptionVolCube.from_quotes(
         icp_swaption_quotes, market, beta=0.0, anchor_atm=True
     )
-    usdclp_surface = VolatilitySurface(
-        USDCLP_FX_DAYS,
-        USDCLP_FX_DELTAS,
-        USDCLP_FX_VOLS,
-        market.get_discount_curve(Currency.USD),
-        interpolation_method=VolatilitySurfaceInterpolationMethod.VannaVolga,
-    )
+    usdclp_surface = fx_surface
+    if usdclp_surface is None:
+        usdclp_surface = VolatilitySurface(
+            USDCLP_FX_DAYS,
+            USDCLP_FX_DELTAS,
+            USDCLP_FX_VOLS,
+            market.get_discount_curve(Currency.USD),
+            interpolation_method=VolatilitySurfaceInterpolationMethod.VannaVolga,
+        )
 
     market.set_swaption_vol_cube(sofr, sofr_cube)
     market.set_cap_floor_vol_surface(sofr, sofr_cap_surface)

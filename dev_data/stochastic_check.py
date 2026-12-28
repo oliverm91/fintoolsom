@@ -1,22 +1,11 @@
 """Run the calibration smoke test with python -m dev_data.stochastic_check."""
 
-import csv
-from datetime import date, timedelta
-
-import numpy as np
 from dateutil.relativedelta import relativedelta
 
-from dev_data.build_markets import OBSERVATIONS, build_markets
+from dev_data.bloomberg import BloombergHistory
+from dev_data.build_markets import build_markets
 from fintoolsom.calibration import HybridCalibrator, estimate_correlation
-from fintoolsom.dates import last_known_uf_date
-from fintoolsom.market import (
-    Currency,
-    CurrencyPair,
-    FX_Rate,
-    MarketHistory,
-    UFConvention,
-)
-from fintoolsom.market.uf import extend_with_cpi
+from fintoolsom.market import Currency, CurrencyPair, MarketHistory
 from fintoolsom.models import (
     GBM,
     G2PlusPlus,
@@ -24,7 +13,6 @@ from fintoolsom.models import (
     GaussianSpreadModel,
     InflationModel,
 )
-from fintoolsom.rates import PillarCurve, InterpolationMethod
 from fintoolsom.risk_factors import AdditiveSpread
 from fintoolsom.simulation import ModelSet, MarketSimulator
 from market_checks.build_quotes import ICP, SOFR
@@ -34,42 +22,14 @@ USDCLP = CurrencyPair(Currency.USD, Currency.CLP)
 UFCLP = CurrencyPair(Currency.CLF, Currency.CLP)
 
 
-def history_with_uf_proxy():
-    markets = build_markets(full_icp_history=False)
-    tenors = np.array([1, 2, 3, 4, 5, 10])
-    with OBSERVATIONS.open(encoding="utf-8", newline="") as source:
-        for row in csv.DictReader(source):
-            d = date.fromisoformat(row["date"])
-            if d not in markets:
-                continue
-            # Par yields as continuous zeros are an intentional test approximation.
-            zeros = np.array([float(row[f"spc_uf_{t}y"]) for t in tenors])
-            dates = [d + timedelta(days=int(t) * 365) for t in tenors]
-            curve = PillarCurve.from_dfs(
-                d,
-                dates,
-                np.exp(-zeros * tenors),
-                InterpolationMethod.PiecewiseConstant,
-                precalculate=False,
-            )
-            markets[d].set_curve(Currency.CLF, curve)
-    return MarketHistory.from_markets(markets)
-
-
 def run():
-    history = history_with_uf_proxy()
+    bloomberg = BloombergHistory()
+    history = MarketHistory.from_markets(
+        build_markets(bloomberg=bloomberg, full_icp_history=False)
+    )
     day = history.dates[-1]
     market = history.get_market(day)
-    # Only the spot UF was stored. Recover the current monthly slope using
-    # observations through the calibration date. Never read subsequent levels.
-    levels = {
-        d: r.value for d, r in history.get_fx_history(UFCLP).historic_data.items()
-    }
-    base = last_known_uf_date(day) - relativedelta(months=1)
-    cpi = UFConvention.implied_monthly_cpi_between(base, levels[base], day, levels[day])
-    for d, u in extend_with_cpi({base: levels[base]}, cpi).items():
-        if d > day:
-            market.add_fx_rate(d, FX_Rate(UFCLP, u))
+    levels = {d: level for d, level in bloomberg.uf.items() if d <= day}
 
     def models(icp, sofr, basis, inflation, usdclp):
         return (

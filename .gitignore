@@ -93,6 +93,10 @@ target/
 # Jupyter Notebook
 .ipynb_checkpoints
 
+# Local Bloomberg exports
+/dev_data/data.csv
+/dev_data/data.parquet
+
 # IPython
 profile_default/
 ipython_config.py

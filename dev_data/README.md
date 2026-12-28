@@ -1,5 +1,55 @@
 # Histórico para pruebas de calibración
 
+## Cierres de Bloomberg
+
+Descarga el histórico de Bloomberg por separado y guarda el archivo como
+`dev_data/data.csv` antes de ejecutar el notebook o la prueba de calibración.
+El CSV debe tener una columna `date` en formato `AAAA-MM-DD` y una columna por
+ticker con el cierre diario, por ejemplo `USDCLP Curncy`. Puedes guardar los
+mismos datos como `dev_data/data.parquet` para análisis por separado. Git ignora
+ambos archivos. Consulta la [guía de descarga](data_to_get.md) y los
+[tickers que espera el cargador](bloomberg.py).
+
+La descarga usada en el ejemplo abarcó del 2 de enero de 2020 al 28 de diciembre
+de 2026. Incluyó 1.166 cierres
+aptos para el bootstrap conjunto, del 17 de febrero de 2022 al 24 de diciembre
+de 2026. La fecha de valoración exige cotizaciones de las cuatro curvas,
+fixings ICP y SOFR del día y UF spot. El 28 de diciembre carece de ambos
+fixings y del nivel UF spot en los archivos disponibles. Las celdas vacías
+de los demás pilares se omiten al construir las curvas de cada día.
+
+| Descarga | Uso |
+|---|---|
+| `USDCLP`, `CLICP`, `SOFRRATE` | Spot USDCLP, nivel ICP y fixing SOFR. |
+| `CHSWP*`, `USOSFR*`, `CHSWC*` | Swaps ICP, SOFR y UF–ICP. Las tasas porcentuales se convierten a decimales. |
+| `CHN*`, `CPXOSS*` | Puntos NDF USDCLP en CLP por USD, hasta 12M. Los spreads `CPXOSS` se aplican en puntos base a la pata SOFR. El tramo largo se calibra con basis desde 18M. |
+| `CFNP1` a `CFNP24` | UF forward en CLP por UF, con vencimientos ligados a las fechas de reajuste. |
+| `USDCLPV*`, `USDCLP25R*`, `USDCLP25B*` | Volatilidades USDCLP ATM, *risk reversal* y *butterfly* de 25 delta. El pilar 3Y usa su ATM con sonrisa plana. |
+
+Se aplican las convenciones locales de [quote_conventions.json](quote_conventions.json)
+y del [ejemplo UF](../tests/integration/test_clf_curve_build.py). Para los NDF
+`CHN` se aplica un divisor de 1 y se conserva el signo de la descarga.
+[El Banco Central identifica la familia CHN como puntos NDF USDCLP.](https://repositoriodigital.bcentral.cl/xmlui/bitstream/handle/20.500.12580/3883/BCCh-sbc-v16-p283_368.pdf?isAllowed=y&sequence=1#page=79)
+
+La UF spot y su histórico diario provienen de `observations.csv`. Se usa la UF
+publicada hasta el próximo día 9 y se estima cualquier tramo faltante dentro de
+ese período a partir de su variación observada. Los cubos de swaptions ICP y SOFR
+y la superficie de caps/floors SOFR siguen siendo sintéticos. Para CVA/DVA se
+conservan las curvas de default derivadas de la matriz ilustrativa de transición.
+
+```python
+from datetime import date
+from dev_data.bloomberg import BloombergHistory
+from dev_data.build_markets import build_markets
+
+bloomberg = BloombergHistory()
+close = date(2026, 12, 24)
+quotes = bloomberg.quotes(close)
+market = build_markets(bloomberg=bloomberg, dates=(close,))[close]
+```
+
+## Histórico de referencia
+
 `quotes.zip` contiene 1.244 cierres hábiles de Chile entre el 27 de diciembre de 2021 y el 24 de diciembre de 2026. Cada archivo `AAAA-MM-DD.json` tiene las 73 cotizaciones y las convenciones de [la plantilla](../market_checks/quotes.json). Para cargar todo el histórico en orden cronológico desde la raíz del repositorio, usa [build_quotes](build_quotes.py).
 
 ```python
@@ -24,8 +74,8 @@ market = markets[date(2024, 7, 8)]
 
 ## Valorización de cartera y paso del tiempo
 
-[portfolio_valuation.ipynb](portfolio_valuation.ipynb) carga las 1.244 fechas
-y usa dos cierres para construir las curvas ICP, SOFR, USD bajo ICP y UF
+[portfolio_valuation.ipynb](portfolio_valuation.ipynb) carga el histórico de Bloomberg
+y usa los dos cierres de la cartera para construir las curvas ICP, SOFR, USD bajo ICP y UF
 bajo ICP. Desde la raíz, ejecuta `uv sync --group docs` para instalar el
 proyecto con `ipykernel` e `ipywidgets`. Abre el notebook en JupyterLab o
 VS Code, elige el kernel de `.venv` y ejecuta **Run All**.
@@ -38,10 +88,10 @@ banda de percentiles para comparar calibraciones y examinar la cartera con
 y sin caja. El panel de crédito recalcula CVA y DVA al cambiar ratings o
 recuperaciones. Estos últimos tres paneles reutilizan las simulaciones.
 Cada panel es independiente y **Reset** restaura sus valores iniciales.
-Los gráficos y tablas guardados corresponden al caso base.
 
 [portfolio.csv](portfolio.csv) guarda 380 contratos sintéticos pactados a
-valor par al 13 de noviembre de 2026. La cartera incluye 30 swaps ICP, 10 SOFR,
+valor par al 13 de noviembre de 2026 con las curvas originales.
+El notebook conserva esos términos y recalcula el MTM de entrada con Bloomberg. La cartera incluye 30 swaps ICP, 10 SOFR,
 5 de basis USD–CLP, 5 a tasa fija en ambas monedas, 5 UF–ICP, 300 forwards
 USDCLP y 25 NDF UFCLP. Los vencimientos se miden al 24 de diciembre de 2026.
 Las tasas y spreads se expresan en decimales anuales. El nocional de la
@@ -55,11 +105,11 @@ el último vencimiento de la cartera (tanto con caja devengada a la curva
 forward TPM/ICP como solo flujos abiertos con saltos de cupones y
 vencimientos), muestra la evolución individual de un swap con MTM positivo
 hasta su vencimiento, define el `ModelSet` estocástico para las curvas
-principales, derivadas y paridades, adjunta datos sintéticos de volatilidad
-de mercado ([synthetic_vols.py](synthetic_vols.py): cubos SABR de swaptions
-SOFR e ICP, superficie stripped de caps/floors SOFR y superficie delta
-USDCLP), ejecuta calibración **full-market** (volatilidades piecewise-constant
-para SOFR e ICP y volatilidad FX USDCLP ajustada por tasas estocásticas) junto
+principales, derivadas y paridades, adjunta cubos SABR de swaptions SOFR e ICP y
+una superficie de caps/floors SOFR [sintéticos](synthetic_vols.py) y una
+superficie FX de Bloomberg, ejecuta la calibración a opciones (volatilidades
+piecewise-constant para SOFR e ICP y volatilidad FX USDCLP ajustada por tasas
+estocásticas) junto
 con el benchmark **híbrido** (`HybridCalibrator`), simula Monte Carlo bajo $Q$
 para comparar media, P5 y P95 contra mercado y contrasta directamente la
 dispersión Monte Carlo entre calibración full-market e híbrida, además de
@@ -73,9 +123,8 @@ Para mantener acotada la memoria, el ejemplo conserva dos operaciones por
 separado y agrega las otras 378 al valorizar. El cálculo de CVA/DVA es para
 un único swap ICP. Combina exposiciones Q con probabilidades P de manera
 explícita mediante `allow_mixed=True`.
-El tramo corto de UF depende del primer swap UF a un año y de los niveles
-diarios reconstruidos hasta el día 9. Los valores abiertos excluyen flujos ya
-pagados.
+El tramo corto de UF combina el calendario de niveles publicados con los forwards
+de la descarga. Los valores abiertos excluyen flujos ya pagados.
 
 ## Prueba de calibración y simulación
 
@@ -86,15 +135,11 @@ simula 1.000 trayectorias a 12 meses con semilla 42. Imprime parámetros,
 límites alcanzados y las paridades de la primera trayectoria. La función
 `run()` devuelve todas las trayectorias.
 
-Solo en esta prueba, las tasas par de swaps UF de 1 a 10 años se usan como
-aproximaciones de tasas cero continuas. Los niveles de UF que faltan hasta el
-próximo día 9 se reconstruyen con la variación observada desde el día 9
-anterior. La dispersión del IPC mensual desestacionalizado aproxima la
-volatilidad de las sorpresas. Para validar el modelo hacen falta curvas reales
-de UF, niveles publicados por fecha y expectativas previas a cada anuncio.
-La reversión de SOFR toca el límite inferior con estos datos y plazos.
+Las curvas históricas de UF se obtienen con el mismo bootstrap del notebook.
+La dispersión del IPC mensual desestacionalizado aproxima la volatilidad de
+las sorpresas de inflación.
 
-## Origen de los datos
+## Origen de los datos de referencia
 
 | Columnas del CSV | Fuente y uso |
 |---|---|
@@ -105,7 +150,7 @@ La reversión de SOFR toca el límite inferior con estos datos y plazos.
 | `sofr`, `dgs*` | SOFR efectiva y tasas del Tesoro de EE. UU. a plazos constantes. El sufijo `mo` indica meses y los demás plazos están en años. [SOFR](https://fred.stlouisfed.org/series/SOFR) · [Treasuries](https://fred.stlouisfed.org/series/DGS2) |
 | `sofr_input_date`, `ust_input_date` | Fecha de la fila usada para cada cierre. Se tomó la última disponible hasta ese día en 43 cierres para SOFR y 44 para Treasuries. |
 
-## Qué reemplazar al conseguir cotizaciones reales
+## Construcción de las cotizaciones de referencia
 
 | Grupo del JSON | Construcción |
 |---|---|
