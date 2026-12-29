@@ -283,9 +283,7 @@ class MarketHistoryView:
             if day in s
         }
         swaption_cubes = {
-            idx: deepcopy(c[day])
-            for idx, c in h._swaption_cubes.items()
-            if day in c
+            idx: deepcopy(c[day]) for idx, c in h._swaption_cubes.items() if day in c
         }
         return Market(
             day,

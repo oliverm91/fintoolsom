@@ -51,7 +51,9 @@ class Swaption:
         if rec.currency != pay.currency:
             raise ValueError("Swaption underlying swap must be single-currency")
         if self.expiry_date > min(rec.start_dates[0], pay.start_dates[0]):
-            raise ValueError("Swaption expiry_date cannot follow the underlying swap start")
+            raise ValueError(
+                "Swaption expiry_date cannot follow the underlying swap start"
+            )
 
     @property
     def payer(self) -> bool:
@@ -95,7 +97,9 @@ class Swaption:
 
     @property
     def swap_maturity(self) -> date:
-        return max(self.fixed_leg.payment_dates[-1], self.floating_leg.payment_dates[-1])
+        return max(
+            self.fixed_leg.payment_dates[-1], self.floating_leg.payment_dates[-1]
+        )
 
     @classmethod
     def from_terms(

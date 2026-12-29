@@ -130,7 +130,9 @@ def history_panel(observations):
 
     def render(series, months):
         field = fields[series]
-        dates = sorted(d for d, row in observations.items() if row[field] not in (None, ""))
+        dates = sorted(
+            d for d, row in observations.items() if row[field] not in (None, "")
+        )
         if months:
             start = dates[-1] - relativedelta(months=months)
             dates = [d for d in dates if d >= start]

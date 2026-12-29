@@ -50,9 +50,12 @@ def _vec_shifted_black(fwd, strike, expiry, vol, is_call, shift):
     std = vol * math.sqrt(expiry)
     intrinsic = np.maximum(sign * (f_s - k_s), 0.0)
     pos = (std > 0.0) & (f_s > 0.0)
-    d1 = np.divide(
-        np.log(np.maximum(f_s, 1e-30) / k_s), std, out=np.zeros_like(f_s), where=pos
-    ) + 0.5 * std
+    d1 = (
+        np.divide(
+            np.log(np.maximum(f_s, 1e-30) / k_s), std, out=np.zeros_like(f_s), where=pos
+        )
+        + 0.5 * std
+    )
     d2 = d1 - std
     px = sign * (f_s * ndtr(sign * d1) - k_s * ndtr(sign * d2))
     return np.where(pos, px, intrinsic)
@@ -128,9 +131,7 @@ class ScenarioValuation:
         wealth_sum = np.zeros((n_rows, n_paths), dtype=float)
         for out_c, col in enumerate(columns):
             mtm[:, :, out_c] = self.mtm[rows, :, col]
-            w_col = np.cumsum(
-                self.flows[:, :, col] * self.cash_discounts, axis=0
-            )[rows]
+            w_col = np.cumsum(self.flows[:, :, col] * self.cash_discounts, axis=0)[rows]
             wealth_sum += w_col
             flows[:, :, out_c] = np.diff(w_col, axis=0, prepend=0.0) / df
         return ScenarioValuation(
@@ -196,19 +197,27 @@ class _Slice:
                 if t.fixing_date <= self.as_of:
                     fwd = np.full(
                         self.sim.n_paths,
-                        float(self.market.get_index(idx.name).get_rate(t.fixing_date).rate),
+                        float(
+                            self.market.get_index(idx.name).get_rate(t.fixing_date).rate
+                        ),
                     )
                 else:
                     s = idx.calendar.add_business_days(t.fixing_date, idx.spot_lag)
                     e = idx.get_maturity(s)
-                    df_fwd = self.df(idx, e, t.fixing_date) / self.df(idx, s, t.fixing_date)
-                    fwd = np.asarray(idx.rate_convention.get_rate_from_df(df_fwd, s, e), float)
+                    df_fwd = self.df(idx, e, t.fixing_date) / self.df(
+                        idx, s, t.fixing_date
+                    )
+                    fwd = np.asarray(
+                        idx.rate_convention.get_rate_from_df(df_fwd, s, e), float
+                    )
                 eff_exp = 0.0
             else:
                 s = idx.calendar.add_business_days(t.fixing_date, idx.spot_lag)
                 e = idx.get_maturity(s)
                 df_fwd = self.df(idx, e) / self.df(idx, s)
-                fwd = np.asarray(idx.rate_convention.get_rate_from_df(df_fwd, s, e), float)
+                fwd = np.asarray(
+                    idx.rate_convention.get_rate_from_df(df_fwd, s, e), float
+                )
                 eff_exp = max((t.fixing_date - self.day).days / DAY_BASE, 0.0)
         else:
             s, e = t.start_date, t.end_date
@@ -223,7 +232,9 @@ class _Slice:
                 real = real * start_df / self.sim.discounts[idx][min(self.day, e)]
             if e > self.day:
                 real = real * self.df(idx, max(s, self.day)) / self.df(idx, e)
-            fwd = np.broadcast_to((real - 1.0) / alpha, (self.sim.n_paths,)).astype(float, copy=False)
+            fwd = np.broadcast_to((real - 1.0) / alpha, (self.sim.n_paths,)).astype(
+                float, copy=False
+            )
             if e <= self.day:
                 eff_exp = 0.0
             elif t.start_date < self.day:
@@ -249,7 +260,9 @@ class _Slice:
         if eff_exp <= 0.0:
             return scale * np.maximum(t.option_sign * (fwd - t.strike), 0.0), 0.0
         surf = self._aged_cap_surface(idx)
-        sigma = surf.get_caplet_vol(eff_exp, t.strike, forward=fwd, vol_type=surf.vol_type)
+        sigma = surf.get_caplet_vol(
+            eff_exp, t.strike, forward=fwd, vol_type=surf.vol_type
+        )
         if surf.vol_type == RateVolType.NORMAL:
             px = _vec_bachelier(fwd, t.strike, eff_exp, sigma, t.is_cap)
         else:
@@ -382,7 +395,9 @@ class _Slice:
             if surf is None:
                 if self.fx_policy == "forward_variance":
                     elapsed = (self.day - self.as_of).days
-                    f_curve = self.market.get_discount_curve(base).get_aged_curve(self.day)
+                    f_curve = self.market.get_discount_curve(base).get_aged_curve(
+                        self.day
+                    )
                     surf = orig_surf.get_aged_surface(elapsed, f_curve)
                 else:
                     surf = orig_surf
@@ -395,7 +410,9 @@ class _Slice:
             vols = np.empty(self.sim.n_paths, dtype=float)
             base_init = self.market.curves[base]
             for p_idx in range(self.sim.n_paths):
-                f_curve = base_cd.curve_at(base_init, self.day, self.sim.states[self.day][p_idx])
+                f_curve = base_cd.curve_at(
+                    base_init, self.day, self.sim.states[self.day][p_idx]
+                )
                 surf = (
                     orig_surf.get_aged_surface(elapsed, f_curve)
                     if self.fx_policy == "forward_variance"
@@ -408,7 +425,11 @@ class _Slice:
         d1 = (np.log(spot / t.strike) + np.log(df_q / df_r) + 0.5 * std * std) / std
         d2 = d1 - std
         s = float(t._sign)
-        mtm = s * t.notional * (spot * df_q * ndtr(s * d1) - t.strike * df_r * ndtr(s * d2))
+        mtm = (
+            s
+            * t.notional
+            * (spot * df_q * ndtr(s * d1) - t.strike * df_r * ndtr(s * d2))
+        )
         return mtm * conv, 0.0
 
     def markets(self):
@@ -640,9 +661,7 @@ class _Slice:
                 j = j0
                 while j < n_c and pay_dates[j] == day:
                     amt = (
-                        leg_c.flows[j]
-                        if leg_c.is_fixed
-                        else self.amount(leg_c.leg, j)
+                        leg_c.flows[j] if leg_c.is_fixed else self.amount(leg_c.leg, j)
                     )
                     leg_paid = leg_paid + amt
                     j += 1
@@ -981,9 +1000,7 @@ def valuate_scenarios(
             else None
         )
         rows_def = (
-            np.asarray(defaults[code])
-            if (is_bond and code in defaults)
-            else None
+            np.asarray(defaults[code]) if (is_bond and code in defaults) else None
         )
         compiled_entries.append((p, col, max_d, is_bond, cswap, rows_def))
 

@@ -76,7 +76,14 @@ def _fit_slice(
     if len(ks) == 1:
         atm_v = float(vs[0])
         alpha = SABRModel.alpha_from_atm(
-            forward, expiry, atm_v, beta=beta, rho=0.0, nu=0.0, shift=shift, vol_type=vol_type
+            forward,
+            expiry,
+            atm_v,
+            beta=beta,
+            rho=0.0,
+            nu=0.0,
+            shift=shift,
+            vol_type=vol_type,
         )
         return SABRModel(alpha=alpha, beta=beta, rho=0.0, nu=0.0, shift=shift), atm_v
 
@@ -120,7 +127,9 @@ class _CapletSlice:
             )
         if len(self.strikes) == 1 or vol_type != native_type:
             if np.ndim(f) > 0 or np.ndim(k) > 0:
-                return np.full(np.broadcast_shapes(np.shape(f), np.shape(k)), self.atm_vol)
+                return np.full(
+                    np.broadcast_shapes(np.shape(f), np.shape(k)), self.atm_vol
+                )
             return self.atm_vol
         interp = PchipInterpolator(self.strikes, self.vols, extrapolate=True)
         out = np.maximum(interp(self.forward + (k - f)), 1e-8)
@@ -256,9 +265,13 @@ class CapFloorVolSurface:
         vt = self.vol_type if vol_type is None else RateVolType(vol_type)
         t = float(expiry)
         if t <= self.expiries[0]:
-            return self._slices[0].vol_at(strike, forward, vt, self.vol_type, self.shift)
+            return self._slices[0].vol_at(
+                strike, forward, vt, self.vol_type, self.shift
+            )
         if t >= self.expiries[-1]:
-            return self._slices[-1].vol_at(strike, forward, vt, self.vol_type, self.shift)
+            return self._slices[-1].vol_at(
+                strike, forward, vt, self.vol_type, self.shift
+            )
         i = int(np.searchsorted(self.expiries, t, side="right")) - 1
         s0, s1 = self._slices[i], self._slices[i + 1]
         v0 = s0.vol_at(strike, forward, vt, self.vol_type, self.shift)
@@ -276,7 +289,9 @@ class CapFloorVolSurface:
             if s.expiry <= dt + 1e-6:
                 continue
             rem = s.expiry - dt
-            v_dt_atm = self.get_caplet_vol(dt, s.forward, forward=s.forward, vol_type=self.vol_type)
+            v_dt_atm = self.get_caplet_vol(
+                dt, s.forward, forward=s.forward, vol_type=self.vol_type
+            )
             fwd_var = max(s.atm_vol**2 * s.expiry - v_dt_atm**2 * dt, (1e-6) ** 2 * rem)
             new_atm = float(np.sqrt(fwd_var / rem))
             scale = new_atm / max(s.atm_vol, 1e-12)
@@ -374,7 +389,9 @@ class SwaptionVolCube:
         shift: float = 0.0,
     ) -> None:
         if not slices:
-            raise ValueError("SwaptionVolCube requires at least one (expiry, tenor) slice.")
+            raise ValueError(
+                "SwaptionVolCube requires at least one (expiry, tenor) slice."
+            )
         self.as_of = as_of
         self.index = index
         self.vol_type = RateVolType(vol_type)
@@ -383,7 +400,8 @@ class SwaptionVolCube:
             (round(float(e), 6), round(float(t), 6)): m for (e, t), m in slices.items()
         }
         self._forwards: dict[tuple[float, float], float] = {
-            (round(float(e), 6), round(float(t), 6)): float(f) for (e, t), f in forwards.items()
+            (round(float(e), 6), round(float(t), 6)): float(f)
+            for (e, t), f in forwards.items()
         }
         self.expiries: tuple[float, ...] = tuple(sorted({e for e, _ in self._slices}))
         self.tenors: tuple[float, ...] = tuple(sorted({t for _, t in self._slices}))
@@ -417,7 +435,10 @@ class SwaptionVolCube:
             grouped[key].append(q)
 
         fwd_map_in = (
-            {(round(float(e), 6), round(float(t), 6)): float(f) for (e, t), f in forwards.items()}
+            {
+                (round(float(e), 6), round(float(t), 6)): float(f)
+                for (e, t), f in forwards.items()
+            }
             if forwards is not None
             else {}
         )
@@ -445,7 +466,10 @@ class SwaptionVolCube:
                 if q.strike is not None:
                     ks.append(float(q.strike))
                 else:
-                    ks.append(fwd + (0.0 if q.strike_spread is None else float(q.strike_spread)))
+                    ks.append(
+                        fwd
+                        + (0.0 if q.strike_spread is None else float(q.strike_spread))
+                    )
                 vs.append(float(q.vol))
 
             model, _ = _fit_slice(
@@ -467,7 +491,9 @@ class SwaptionVolCube:
     def get_slice(self, expiry: float, swap_tenor: float) -> SABRModel:
         key = (round(float(expiry), 6), round(float(swap_tenor), 6))
         if key not in self._slices:
-            raise KeyError(f"No SABR slice for (expiry={expiry}, swap_tenor={swap_tenor}).")
+            raise KeyError(
+                f"No SABR slice for (expiry={expiry}, swap_tenor={swap_tenor})."
+            )
         return self._slices[key]
 
     def _vol_at_tenor(

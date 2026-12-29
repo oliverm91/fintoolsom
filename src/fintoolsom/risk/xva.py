@@ -88,8 +88,7 @@ class XVAResult:
         if not self.kva_steps_by_model:
             return {}
         return {
-            name: float(steps.sum())
-            for name, steps in self.kva_steps_by_model.items()
+            name: float(steps.sum()) for name, steps in self.kva_steps_by_model.items()
         }
 
     @property
@@ -135,9 +134,7 @@ def _combine_model_steps(results, *, subtract=False):
             if r.kva_steps_by_model and k in r.kva_steps_by_model:
                 vals.append(r.kva_steps_by_model[k])
             elif (
-                k == "capital"
-                and not r.kva_steps_by_model
-                and np.any(r.kva_steps != 0)
+                k == "capital" and not r.kva_steps_by_model and np.any(r.kva_steps != 0)
             ):
                 vals.append(r.kva_steps)
             else:
@@ -440,9 +437,7 @@ def _evaluate_capital_models(
         surv, haz = _survival_inputs(mode, sc, hc, so, ho, len(exposure.dates))
         if isinstance(model, InstrumentCapitalModel):
             if active_sets:
-                trade_to_ns = {
-                    tid: ns for ns in active_sets for tid in ns.trade_ids
-                }
+                trade_to_ns = {tid: ns for ns in active_sets for tid in ns.trade_ids}
                 trade_ids = tuple(trade_to_ns.keys())
             elif valuation is not None:
                 trade_to_ns = {}
@@ -471,7 +466,9 @@ def _evaluate_capital_models(
                     mtm = valuation.mtm[:, :, id_to_col[tid]]
                     if len(trade_ids) == 1:
                         trade_exp = exposure
-                    elif ns is not None and len(ns.trade_ids) == 1 and ns.csa is not None:
+                    elif (
+                        ns is not None and len(ns.trade_ids) == 1 and ns.csa is not None
+                    ):
                         trade_exp = ExposureCalculator.calculate(
                             valuation, ns, simulation=simulation
                         )
@@ -532,7 +529,9 @@ def _evaluate_capital_models(
                 name=model.name,
             )
         elif isinstance(model, PortfolioCapitalModel):
-            cp_key = cp_for_ctx.counterparty_id if cp_for_ctx is not None else "portfolio"
+            cp_key = (
+                cp_for_ctx.counterparty_id if cp_for_ctx is not None else "portfolio"
+            )
             cps = (cp_for_ctx,) if cp_for_ctx is not None else ()
             ctx = PortfolioCapitalContext(
                 positions=positions,
@@ -882,9 +881,7 @@ class XVACalculator:
     ):
         counterparties, _ = _validate_partition(valuation, counterparties)
         if not any(
-            trade_id in g.trade_ids
-            for cp in counterparties
-            for g in cp.netting_sets
+            trade_id in g.trade_ids for cp in counterparties for g in cp.netting_sets
         ):
             raise KeyError(trade_id)
         collapse = not _has_capital_models(
@@ -1000,7 +997,9 @@ class XVACalculator:
 
         if isinstance(costs, Mapping):
             if set(costs) != ids:
-                raise ValueError("Supply costs for exactly the portfolio counterparties")
+                raise ValueError(
+                    "Supply costs for exactly the portfolio counterparties"
+                )
             for k, c in costs.items():
                 if c is not None and not isinstance(c, XVACosts):
                     raise TypeError(f"Supply XVACosts for counterparty {k!r}")
@@ -1037,9 +1036,7 @@ class XVACalculator:
             cp_sets = tuple(groups[start:end])
             cp_trade_ids = tuple(k for g in cp_sets for k in g.trade_ids)
             cp_positions = (
-                {k: pos_map[k] for k in cp_trade_ids if k in pos_map}
-                if pos_map
-                else {}
+                {k: pos_map[k] for k in cp_trade_ids if k in pos_map} if pos_map else {}
             )
             exp = ExposureCalculator.calculate(values, cp_sets, simulation=simulation)
             exposures[key] = exp
@@ -1178,9 +1175,7 @@ class XVACalculator:
             if sets is None and isinstance(counterparty, Counterparty):
                 sets = counterparty.netting_sets or None
             book, sets = _select(exposure, sets, trade_id)
-            trade_ids = (
-                tuple(k for g in sets for k in g.trade_ids) if sets else None
-            )
+            trade_ids = tuple(k for g in sets for k in g.trade_ids) if sets else None
             pos_map = _resolve_positions(book, positions, trade_ids=trade_ids)
             collapse = not _has_capital_models(costs)
             valuation, active_sets = _valuation(

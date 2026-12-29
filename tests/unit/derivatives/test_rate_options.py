@@ -5,15 +5,11 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import numpy as np
-import pytest
 
-from fintoolsom.dates import Actual360, Actual365, ModifiedFollowingConvention, Term, TermUnit, get_calendar
+from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
 from fintoolsom.derivatives import (
     Calculator,
-    Cap,
     Caplet,
-    Collar,
-    Floor,
     Floorlet,
     Swaption,
     SwaptionSettlement,
@@ -33,11 +29,13 @@ from fintoolsom.market import (
     SwaptionVolCube,
     SwaptionVolQuote,
 )
-from fintoolsom.models import RateVolType, SABRModel
-from fintoolsom.rates import DAY_BASE, InterpolationMethod, Linear, PillarCurve, Rate
+from fintoolsom.models import SABRModel
+from fintoolsom.rates import DAY_BASE, InterpolationMethod, PillarCurve, Rate
 
 
-def _flat_curve(t0: date, rate: float, horizon: date = date(2040, 12, 24)) -> PillarCurve:
+def _flat_curve(
+    t0: date, rate: float, horizon: date = date(2040, 12, 24)
+) -> PillarCurve:
     mid = t0 + timedelta(days=365)
     d1 = (mid - t0).days
     d2 = (horizon - t0).days
@@ -186,9 +184,40 @@ def test_cap_floor_collar_and_swaption_calculator_dispatch():
     adj = ModifiedFollowingConvention(sofr.calendar)
     term_3y = Term(3, TermUnit.Y, adj)
 
-    c = cap(10_000_000.0, 0.045, t0, term_3y, PaymentFrequency.QUARTERLY, adj, sofr, collateral_index=sofr, skip_first_period=True)
-    f = floor(10_000_000.0, 0.035, t0, term_3y, PaymentFrequency.QUARTERLY, adj, sofr, collateral_index=sofr, skip_first_period=True)
-    col = collar(10_000_000.0, 0.045, 0.035, t0, term_3y, PaymentFrequency.QUARTERLY, adj, sofr, collateral_index=sofr, skip_first_period=True)
+    c = cap(
+        10_000_000.0,
+        0.045,
+        t0,
+        term_3y,
+        PaymentFrequency.QUARTERLY,
+        adj,
+        sofr,
+        collateral_index=sofr,
+        skip_first_period=True,
+    )
+    f = floor(
+        10_000_000.0,
+        0.035,
+        t0,
+        term_3y,
+        PaymentFrequency.QUARTERLY,
+        adj,
+        sofr,
+        collateral_index=sofr,
+        skip_first_period=True,
+    )
+    col = collar(
+        10_000_000.0,
+        0.045,
+        0.035,
+        t0,
+        term_3y,
+        PaymentFrequency.QUARTERLY,
+        adj,
+        sofr,
+        collateral_index=sofr,
+        skip_first_period=True,
+    )
 
     c_mtm = Calculator.valuate(c, mkt, Currency.USD)
     f_mtm = Calculator.valuate(f, mkt, Currency.USD)

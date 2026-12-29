@@ -140,6 +140,7 @@ def test_survival_modes_match_closed_form_annuities():
     exp = _deterministic_profile()
     cp = SurvivalCurve.from_flat_hazard(T, 0.03, measure="Q")
     own = SurvivalCurve.from_flat_hazard(T, 0.01, measure="Q")
+
     # Discount r=0.05; joint=0.09, own=0.06, none=0.05.
     def annuity(rate):
         return -np.expm1(-rate) / rate
@@ -244,12 +245,8 @@ def test_counterparty_capital_model_uses_rating_and_netting_sets(market):
     book = Portfolio([Position(f_a, trade_id="a1"), Position(f_b, trade_id="b1")])
     credit = SurvivalCurve.from_flat_hazard(T, 0.02, measure="Q")
     own = SurvivalCurve.from_flat_hazard(T, 0.01, measure="Q")
-    cp_a = Counterparty(
-        "a", (NettingSet(("a1",)),), credit, rating=CreditRating("AA")
-    )
-    cp_b = Counterparty(
-        "b", (NettingSet(("b1",)),), credit, rating=CreditRating("BBB")
-    )
+    cp_a = Counterparty("a", (NettingSet(("a1",)),), credit, rating=CreditRating("AA"))
+    cp_b = Counterparty("b", (NettingSet(("b1",)),), credit, rating=CreditRating("BBB"))
     paths = MarketSimulator(models()).simulate(
         market, [T + timedelta(days=90), END], 24, seed=11
     )
@@ -292,9 +289,7 @@ def test_portfolio_capital_model_nets_tenor_bands_across_counterparties(market):
         rating=CreditRating("BBB"),
     )
     own = SurvivalCurve.from_flat_hazard(T, 0.01, measure="Q")
-    paths = MarketSimulator(models()).simulate(
-        market, [short_end, END], 24, seed=13
-    )
+    paths = MarketSimulator(models()).simulate(market, [short_end, END], 24, seed=13)
 
     # Combined: instrument + counterparty + portfolio models in one XVACosts!
     combined_costs = XVACosts(
@@ -313,17 +308,11 @@ def test_portfolio_capital_model_nets_tenor_bands_across_counterparties(market):
     # Check breakdown sums exactly to total KVA.
     assert set(full.kva_by_model) == {"TradeNotional", "CCR", "TenorBands"}
     assert sum(full.kva_by_model.values()) == pytest.approx(full.kva)
-    np.testing.assert_allclose(
-        sum(full.kva_steps_by_model.values()), full.kva_steps
-    )
-    assert full.total == pytest.approx(
-        full.bcva + full.fva - full.mva - full.kva
-    )
+    np.testing.assert_allclose(sum(full.kva_steps_by_model.values()), full.kva_steps)
+    assert full.total == pytest.approx(full.bcva + full.fva - full.mva - full.kva)
 
     # Portfolio-level TenorBands KVA is NOT in by_counterparty, while CCR & TradeNotional are.
-    cp_kva_sum = (
-        full.by_counterparty["a"].kva + full.by_counterparty["b"].kva
-    )
+    cp_kva_sum = full.by_counterparty["a"].kva + full.by_counterparty["b"].kva
     assert full.kva == pytest.approx(cp_kva_sum + full.kva_by_model["TenorBands"])
 
     # In the full portfolio, a_short (+100) and b_short (-100) cancel completely,
@@ -422,9 +411,7 @@ def test_portfolio_incremental_shows_negative_market_risk_kva_on_hedge(market):
             cost_of_capital=0.14,
         ),
     }
-    pf_costs = XVACosts(
-        capital=TenorBandNettingCapital(0.10), cost_of_capital=0.15
-    )
+    pf_costs = XVACosts(capital=TenorBandNettingCapital(0.10), cost_of_capital=0.15)
     full_sep = XVACalculator.portfolio(
         book,
         [cp_a, cp_b],
@@ -478,9 +465,7 @@ def test_single_counterparty_incremental_updates_positions_and_netting_sets(mark
             return 0.10 * ctx.exposure.positive
 
     costs = XVACosts(capital=CheckingCounterpartyModel(), cost_of_capital=0.12)
-    inc = XVACalculator.incremental(
-        book, cp, "short", simulation=paths, costs=costs
-    )
+    inc = XVACalculator.incremental(book, cp, "short", simulation=paths, costs=costs)
     assert seen_trade_counts == [2, 1]
     standalone = XVACalculator.calculate(
         book, cp, simulation=paths, trade_id="long", costs=costs
@@ -576,9 +561,7 @@ def test_capital_model_validation_and_error_cases(market):
         )
 
     # Direct call to XVACosts.steps with a CapitalModel.
-    costs_model = XVACosts(
-        capital=ConstantCounterpartyCapital(10), cost_of_capital=0.1
-    )
+    costs_model = XVACosts(capital=ConstantCounterpartyCapital(10), cost_of_capital=0.1)
     with pytest.raises(TypeError, match="XVACalculator"):
         costs_model.steps(exp, np.zeros((2, 1)), np.ones((3, 1)), None)
 
@@ -591,7 +574,9 @@ def test_capital_model_validation_and_error_cases(market):
             book,
             [cp],
             simulation=sim,
-            costs={"a": XVACosts(capital=ConstantPortfolioCapital(10), cost_of_capital=0.1)},
+            costs={
+                "a": XVACosts(capital=ConstantPortfolioCapital(10), cost_of_capital=0.1)
+            },
         )
 
     # Invalid portfolio_costs fields or model types.
@@ -632,6 +617,8 @@ def test_capital_model_validation_and_error_cases(market):
             book,
             cp,
             simulation=sim,
-            costs=XVACosts(capital=ConstantCounterpartyCapital(10), cost_of_capital=0.1),
+            costs=XVACosts(
+                capital=ConstantCounterpartyCapital(10), cost_of_capital=0.1
+            ),
             positions=two,
         )

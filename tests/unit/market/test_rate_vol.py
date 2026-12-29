@@ -6,11 +6,10 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from fintoolsom.dates import Actual360, ModifiedFollowingConvention, Term, TermUnit, get_calendar
+from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
 from fintoolsom.derivatives import Calculator, cap
 from fintoolsom.market import (
     CapFloorVolQuote,
-    CapFloorVolSurface,
     Currency,
     Market,
     MarketHistory,
@@ -21,10 +20,12 @@ from fintoolsom.market import (
     strip_caplet_vols,
 )
 from fintoolsom.models import RateVolType
-from fintoolsom.rates import DAY_BASE, InterpolationMethod, Linear, PillarCurve, Rate
+from fintoolsom.rates import DAY_BASE, InterpolationMethod, PillarCurve
 
 
-def _flat_curve(t0: date, rate: float, horizon: date = date(2040, 12, 24)) -> PillarCurve:
+def _flat_curve(
+    t0: date, rate: float, horizon: date = date(2040, 12, 24)
+) -> PillarCurve:
     mid = t0 + timedelta(days=365)
     d1 = (mid - t0).days
     d2 = (horizon - t0).days
@@ -126,10 +127,22 @@ def test_swaption_vol_cube_interpolation_history_and_aging():
     for exp, base_bps in ((1.0, 95.0), (2.0, 90.0), (5.0, 82.0)):
         for ten, ten_adj in ((1.0, 4.0), (3.0, 0.0), (5.0, -3.0)):
             atm = base_bps + ten_adj
-            for sp, skew in ((-0.01, 5.0), (-0.005, 2.0), (0.0, 0.0), (0.005, 1.5), (0.01, 4.0)):
+            for sp, skew in (
+                (-0.01, 5.0),
+                (-0.005, 2.0),
+                (0.0, 0.0),
+                (0.005, 1.5),
+                (0.01, 4.0),
+            ):
                 quotes.append(
                     SwaptionVolQuote.from_bps(
-                        t0, sofr, exp, ten, atm + skew, strike_spread=sp, collateral_index=sofr
+                        t0,
+                        sofr,
+                        exp,
+                        ten,
+                        atm + skew,
+                        strike_spread=sp,
+                        collateral_index=sofr,
                     )
                 )
 

@@ -15,10 +15,8 @@ import ql_compat as qc  # ensures REPO_ROOT is on sys.path
 
 from fintoolsom.curve_builder import RedundantQuoteWarning, build_curves
 from fintoolsom.market import (
-    CrossCurrencyFixedFloatQuote,
     CrossCurrencyFloatFloatQuote,
     Currency,
-    CurrencyPair,
     ForwardPointsQuote,
     FX_Rate,
     IRSQuote,
@@ -72,7 +70,9 @@ def rebuild_ft_market(
 
     market = Market(day, risk_free_index=ICP)
     market.add_index(OvernightInterestPriceHistory(ICP, {day: icp_level}))
-    market.add_index(OvernightRateHistory(SOFR, {day: Rate(SOFR_CONVENTION, sofr_rate)}))
+    market.add_index(
+        OvernightRateHistory(SOFR, {day: Rate(SOFR_CONVENTION, sofr_rate)})
+    )
     market.add_fx_rate(day, FX_Rate(USDCLP, usdclp_spot))
     for d, val in snap.known_uf.items():
         market.add_fx_rate(d, FX_Rate(UFCLP, val))
@@ -104,9 +104,7 @@ def build_ql_sofr_curve(
     """Bootstrap the USD SOFR OIS curve in QuantLib from the snapshot quotes."""
     qc.set_eval_date(snap.as_of)
     us_cal = ql.UnitedStates(ql.UnitedStates.FederalReserve)
-    sofr_idx = ql.OvernightIndex(
-        "SOFR", 0, ql.USDCurrency(), us_cal, ql.Actual360()
-    )
+    sofr_idx = ql.OvernightIndex("SOFR", 0, ql.USDCurrency(), us_cal, ql.Actual360())
 
     sofr_quotes = [
         q
@@ -161,9 +159,7 @@ def build_ql_icp_curve(
     """Bootstrap the CLP ICP OIS curve in QuantLib from the snapshot quotes."""
     qc.set_eval_date(snap.as_of)
     cl_cal = ql.Chile(ql.Chile.SSE)
-    icp_idx = ql.OvernightIndex(
-        "ICP", 0, ql.CLPCurrency(), cl_cal, ql.Actual360()
-    )
+    icp_idx = ql.OvernightIndex("ICP", 0, ql.CLPCurrency(), cl_cal, ql.Actual360())
 
     icp_quotes = [
         q
@@ -211,7 +207,9 @@ def build_ft_single_curve_icp(
             icp_quotes.append(q2)
     day = snap.as_of
     market = Market(day, risk_free_index=ICP)
-    market.add_index(OvernightInterestPriceHistory(ICP, {day: snap.raw_row["CLICP Index"]}))
+    market.add_index(
+        OvernightInterestPriceHistory(ICP, {day: snap.raw_row["CLICP Index"]})
+    )
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=RedundantQuoteWarning)
         warnings.filterwarnings("ignore", category=UserWarning)
@@ -233,7 +231,9 @@ def build_ql_icp_dual_curve(
     ft_icp = ft_market.get_index_curve(ICP)
     ft_sofr = ft_market.get_index_curve(SOFR)
     ft_usd_icp = ft_market.get_discount_curve(Currency.USD)
-    all_dates = sorted({day, *ft_icp.knot_dates, *ft_sofr.knot_dates, *ft_usd_icp.knot_dates})
+    all_dates = sorted(
+        {day, *ft_icp.knot_dates, *ft_sofr.knot_dates, *ft_usd_icp.knot_dates}
+    )
     clp_sofr_dfs = [
         1.0
         if d == day
@@ -369,7 +369,11 @@ def compare_usd_under_icp_via_sofr_csa(
         t = (d - as_of).days / 365.0
         qd = qc.to_ql_date(d)
         ft_df = float(ft_usd.get_df(d))
-        ql_df = float(ft_icp.get_df(d)) * float(ql_sofr.discount(qd)) / float(ql_clp_sofr.discount(qd))
+        ql_df = (
+            float(ft_icp.get_df(d))
+            * float(ql_sofr.discount(qd))
+            / float(ql_clp_sofr.discount(qd))
+        )
         ft_z = -np.log(ft_df) / t
         ql_z = -np.log(ql_df) / t
         rows.append(
@@ -466,7 +470,11 @@ def compare_uf_forwards_cip(
     ft_clf = snap.market.get_discount_curve(Currency.CLF)
     ft_icp = snap.market.get_index_curve(ICP)
     t_known = max(snap.known_uf) if snap.known_uf else as_of
-    uf_known = snap.known_uf[t_known] if snap.known_uf else snap.market.get_fx_rate(as_of, UFCLP).value
+    uf_known = (
+        snap.known_uf[t_known]
+        if snap.known_uf
+        else snap.market.get_fx_rate(as_of, UFCLP).value
+    )
     ft_df_clf_0 = float(ft_clf.get_df(t_known))
     ft_df_clp_0 = float(ft_icp.get_df(t_known))
     ql_df_clp_0 = float(ql_icp_curve.discount(qc.to_ql_date(t_known)))
@@ -494,8 +502,10 @@ def compare_uf_forwards_cip(
                 "ft_fwd_df_clf": ft_fwd_df_clf,
                 "cip_df_using_ft_icp": cip_ft,
                 "cip_df_using_ql_icp": cip_ql,
-                "ft_vs_cip_ft_bps": (-np.log(ft_fwd_df_clf) / dt + np.log(cip_ft) / dt) * 1e4,
-                "ft_vs_cip_ql_bps": (-np.log(ft_fwd_df_clf) / dt + np.log(cip_ql) / dt) * 1e4,
+                "ft_vs_cip_ft_bps": (-np.log(ft_fwd_df_clf) / dt + np.log(cip_ft) / dt)
+                * 1e4,
+                "ft_vs_cip_ql_bps": (-np.log(ft_fwd_df_clf) / dt + np.log(cip_ql) / dt)
+                * 1e4,
             }
         )
     return pd.DataFrame(rows)

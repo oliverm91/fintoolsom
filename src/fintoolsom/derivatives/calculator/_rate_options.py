@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
 import math
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ...market.index import OvernightRateIndex, TermRateIndex
+from ...market.index import TermRateIndex
 from ...models.sabr import (
     RateVolType,
     bachelier_greeks,
@@ -95,7 +94,9 @@ def _resolve_caplet_vol(
     surface = market.get_cap_floor_vol_surface(caplet.index)
     vt = surface.vol_type if vol_type is None else RateVolType(vol_type)
     sh = surface.shift if shift is None else float(shift)
-    v = float(surface.get_caplet_vol(expiry, caplet.strike, forward=forward, vol_type=vt))
+    v = float(
+        surface.get_caplet_vol(expiry, caplet.strike, forward=forward, vol_type=vt)
+    )
     return v, vt, sh
 
 
@@ -113,7 +114,9 @@ def get_caplet_greeks(
     if caplet.payment_date <= market.t:
         return RateOptionGreeks(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
-    df = market.get_df(caplet.currency, caplet.payment_date, collateral=caplet.collateral_index)
+    df = market.get_df(
+        caplet.currency, caplet.payment_date, collateral=caplet.collateral_index
+    )
     alpha = caplet.accrual
     scale = caplet.sign * caplet.notional * alpha * df
     fwd, eff_expiry = _caplet_forward_and_expiry(caplet, market)
@@ -122,7 +125,11 @@ def get_caplet_greeks(
         intrinsic = max(caplet.option_sign * (fwd - caplet.strike), 0.0)
         mtm = scale * intrinsic
         delta = scale * (caplet.option_sign if intrinsic > 0 else 0.0)
-        fx = 1.0 if rep_ccy == caplet.currency else market.convert_value_currency(1.0, caplet.currency, rep_ccy)
+        fx = (
+            1.0
+            if rep_ccy == caplet.currency
+            else market.convert_value_currency(1.0, caplet.currency, rep_ccy)
+        )
         return RateOptionGreeks(
             mtm=float(mtm * fx),
             delta=float(delta * fx),
@@ -139,7 +146,9 @@ def get_caplet_greeks(
         caplet, market, eff_expiry, fwd, vol, vol_type, shift
     )
     if vt == RateVolType.NORMAL:
-        px, d, g, v, th = bachelier_greeks(fwd, caplet.strike, eff_expiry, sigma, caplet.is_cap)
+        px, d, g, v, th = bachelier_greeks(
+            fwd, caplet.strike, eff_expiry, sigma, caplet.is_cap
+        )
         vega_unit = 1e-4  # per 1 bp normal vol
     else:
         px, d, g, v, th = shifted_black_greeks(
@@ -147,7 +156,11 @@ def get_caplet_greeks(
         )
         vega_unit = 0.01  # per 1% Black vol
 
-    fx = 1.0 if rep_ccy == caplet.currency else market.convert_value_currency(1.0, caplet.currency, rep_ccy)
+    fx = (
+        1.0
+        if rep_ccy == caplet.currency
+        else market.convert_value_currency(1.0, caplet.currency, rep_ccy)
+    )
     mtm = scale * px * fx
     delta = scale * d * fx
     gamma = abs(scale) * g * fx * (1 if caplet.is_buy else -1)
@@ -230,11 +243,18 @@ def get_collar_mtm(
     return get_cap_floor_mtm(
         instrument.cap, market, currency, vol=cap_vol, vol_type=vol_type, shift=shift
     ) + get_cap_floor_mtm(
-        instrument.floor, market, currency, vol=floor_vol, vol_type=vol_type, shift=shift
+        instrument.floor,
+        market,
+        currency,
+        vol=floor_vol,
+        vol_type=vol_type,
+        shift=shift,
     )
 
 
-def _swaption_annuity_and_par(swaption: Swaption, market: Market) -> tuple[float, float]:
+def _swaption_annuity_and_par(
+    swaption: Swaption, market: Market
+) -> tuple[float, float]:
     """Multi-curve swap annuity (per unit notional) and forward par swap rate."""
     fix_leg = swaption.fixed_leg
     flt_leg = swaption.floating_leg
@@ -262,7 +282,9 @@ def _swaption_annuity_and_par(swaption: Swaption, market: Market) -> tuple[float
             s = cal.add_business_days(c.fixing_date, swaption.index.spot_lag)
             e = swaption.index.get_maturity(s)
             r = proj.get_forward_rate(s, e, swaption.index.rate_convention)
-            flt_interest.append(r.get_accrued_interest(flt_leg.residuals[i], c.start_date, c.end_date))
+            flt_interest.append(
+                r.get_accrued_interest(flt_leg.residuals[i], c.start_date, c.end_date)
+            )
         flt_pv = float(np.dot(flt_interest, flt_dfs)) / notional
     else:
         accruals_flt = proj.get_dfs_fwds(flt_leg.start_dates, flt_leg.end_dates)
@@ -300,7 +322,11 @@ def get_swaption_greeks(
 
     annuity, par_rate = _swaption_annuity_and_par(swaption, market)
     scale = swaption.sign * swaption.notional * annuity
-    fx = 1.0 if rep_ccy == swaption.currency else market.convert_value_currency(1.0, swaption.currency, rep_ccy)
+    fx = (
+        1.0
+        if rep_ccy == swaption.currency
+        else market.convert_value_currency(1.0, swaption.currency, rep_ccy)
+    )
 
     expiry = (swaption.expiry_date - market.t).days / DAY_BASE
     if expiry <= 0.0:
@@ -325,14 +351,18 @@ def get_swaption_greeks(
         swap_tenor = (swaption.swap_maturity - swaption.swap_start_date).days / DAY_BASE
         vt = cube.vol_type if vol_type is None else RateVolType(vol_type)
         sh = cube.shift if shift is None else float(shift)
-        sigma = float(cube.get_vol(expiry, swap_tenor, swaption.strike, par_rate, vol_type=vt))
+        sigma = float(
+            cube.get_vol(expiry, swap_tenor, swaption.strike, par_rate, vol_type=vt)
+        )
     else:
         vt = RateVolType.NORMAL if vol_type is None else RateVolType(vol_type)
         sh = 0.0 if shift is None else float(shift)
         sigma = float(vol)
 
     if vt == RateVolType.NORMAL:
-        px, d, g, v, th = bachelier_greeks(par_rate, swaption.strike, expiry, sigma, swaption.payer)
+        px, d, g, v, th = bachelier_greeks(
+            par_rate, swaption.strike, expiry, sigma, swaption.payer
+        )
         vega_unit = 1e-4
     else:
         px, d, g, v, th = shifted_black_greeks(
@@ -373,7 +403,11 @@ def get_swaption_mtm(
 
 
 def implied_normal_vol(
-    price_per_annuity: float, forward: float, strike: float, expiry: float, is_call: bool = True
+    price_per_annuity: float,
+    forward: float,
+    strike: float,
+    expiry: float,
+    is_call: bool = True,
 ) -> float:
     """Implied Bachelier (Normal) volatility from undiscounted price."""
     return bachelier_implied_vol(price_per_annuity, forward, strike, expiry, is_call)

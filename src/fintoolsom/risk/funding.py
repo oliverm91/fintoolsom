@@ -40,12 +40,7 @@ def _profile(value, name, shape, *, nonnegative=False):
 def _time_weight(dt, discounts, hazard, survival):
     """Exact PV time weight for flat short rates and intensities per interval."""
     discount_change = np.diff(np.log(discounts), axis=0)
-    return (
-        dt
-        * survival[:-1]
-        * discounts[:-1]
-        * exprel(discount_change - hazard)
-    )
+    return dt * survival[:-1] * discounts[:-1] * exprel(discount_change - hazard)
 
 
 def _forward_spreads_grid(
@@ -165,16 +160,16 @@ class XVACosts:
     @property
     def has_portfolio_capital(self) -> bool:
         models = self.capital_models
-        return bool(models and any(isinstance(m, PortfolioCapitalModel) for m in models))
+        return bool(
+            models and any(isinstance(m, PortfolioCapitalModel) for m in models)
+        )
 
     def split_portfolio_capital(self) -> tuple["XVACosts | None", "XVACosts | None"]:
         """Separate portfolio-level capital models from per-counterparty costs."""
         models = self.capital_models
         if not models or not any(isinstance(m, PortfolioCapitalModel) for m in models):
             return self, None
-        cp_models = tuple(
-            m for m in models if not isinstance(m, PortfolioCapitalModel)
-        )
+        cp_models = tuple(m for m in models if not isinstance(m, PortfolioCapitalModel))
         pf_models = tuple(m for m in models if isinstance(m, PortfolioCapitalModel))
         has_other = any(
             getattr(self, field) is not None

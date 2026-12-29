@@ -65,7 +65,9 @@ class CapFloorVolQuote:
 
     @property
     def is_atm(self) -> bool:
-        return self.strike is None and (self.strike_spread is None or abs(self.strike_spread) < 1e-12)
+        return self.strike is None and (
+            self.strike_spread is None or abs(self.strike_spread) < 1e-12
+        )
 
     @classmethod
     def from_bps(
@@ -125,7 +127,9 @@ class SwaptionVolQuote:
 
     @property
     def is_atm(self) -> bool:
-        return self.strike is None and (self.strike_spread is None or abs(self.strike_spread) < 1e-12)
+        return self.strike is None and (
+            self.strike_spread is None or abs(self.strike_spread) < 1e-12
+        )
 
     @classmethod
     def from_bps(

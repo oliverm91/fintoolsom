@@ -117,7 +117,10 @@ def compare_rate_compounding(
         ("Linear Act/360", RateConvention(Linear(), Actual360())),
         ("Linear Act/365F", RateConvention(Linear(), Actual365())),
         ("Compounded Annual Act/365F", RateConvention(Compounded(1), Actual365())),
-        ("Compounded Semiannual 30/360 US", RateConvention(Compounded(2), Thirty360US())),
+        (
+            "Compounded Semiannual 30/360 US",
+            RateConvention(Compounded(2), Thirty360US()),
+        ),
         ("Compounded Quarterly Act/360", RateConvention(Compounded(4), Actual360())),
         ("Compounded Monthly Act/365F", RateConvention(Compounded(12), Actual365())),
         ("Continuous Act/365F", RateConvention(Continuous(), Actual365())),
@@ -138,7 +141,9 @@ def compare_rate_compounding(
 
         # Round-trip implied rate from DF
         ft_rt = float(Rate.from_discount_factor(conv, ft_df, start, end).rate)
-        ql_rt = float(ql_ir.impliedRate(ql_wf, ql_dc, ql_comp, ql_freq, qd1, qd2).rate())
+        ql_rt = float(
+            ql_ir.impliedRate(ql_wf, ql_dc, ql_comp, ql_freq, qd1, qd2).rate()
+        )
 
         rows.append(
             {
@@ -410,8 +415,12 @@ def compare_clean_price_to_yield(
             )
             # Analytic DV01 = -ModDur * DirtyPrice * (Notional / 100) * 1e-4
             # Also verify via central +/- 1bp bump in QL
-            p_up = float(ql_bond.dirtyPrice(ql_yield + 1e-4, ql_ydc, ql_comp, ql_freq, qs))
-            p_dn = float(ql_bond.dirtyPrice(ql_yield - 1e-4, ql_ydc, ql_comp, ql_freq, qs))
+            p_up = float(
+                ql_bond.dirtyPrice(ql_yield + 1e-4, ql_ydc, ql_comp, ql_freq, qs)
+            )
+            p_dn = float(
+                ql_bond.dirtyPrice(ql_yield - 1e-4, ql_ydc, ql_comp, ql_freq, qs)
+            )
             ql_dv01_bump = (p_up - p_dn) / 2.0 * (spec.notional / 100.0)
 
             rows.append(
@@ -436,7 +445,9 @@ def compare_clean_price_to_yield(
     return pd.DataFrame(rows)
 
 
-def compare_amortizing_bond(settlement: date, clean_price: float = 98.5) -> pd.DataFrame:
+def compare_amortizing_bond(
+    settlement: date, clean_price: float = 98.5
+) -> pd.DataFrame:
     """Compare an amortizing fixed-rate bond (equal principal repayments) in FT vs QL."""
     issue = date(2024, 1, 15)
     dates = [issue + relativedelta(months=6 * i) for i in range(9)]  # 4Y semiannual

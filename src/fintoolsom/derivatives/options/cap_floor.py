@@ -185,9 +185,7 @@ def _build_caplets(
     skip_first_period: bool = False,
 ) -> tuple[Caplet, ...]:
     freq = (
-        PaymentFrequency(frequency.upper())
-        if isinstance(frequency, str)
-        else frequency
+        PaymentFrequency(frequency.upper()) if isinstance(frequency, str) else frequency
     )
     if freq not in _FREQ_TO_TENOR:
         raise ValueError(f"Unsupported cap/floor frequency: {freq}")

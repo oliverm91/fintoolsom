@@ -245,7 +245,9 @@ class SABRModel:
     shift: float = 0.0
 
     def __post_init__(self):
-        if not np.isfinite([self.alpha, self.beta, self.rho, self.nu, self.shift]).all():
+        if not np.isfinite(
+            [self.alpha, self.beta, self.rho, self.nu, self.shift]
+        ).all():
             raise ValueError("SABR parameters must be finite")
         if self.alpha <= 0:
             raise ValueError("SABR alpha must be strictly positive")
@@ -273,7 +275,9 @@ class SABRModel:
             term1 = (one_minus_b**2 / 24.0) * (a**2) / (f_pow**2)
             term2 = 0.25 * r * b * v * a / f_pow
             term3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
-            return float(max((a / f_pow) * (1.0 + (term1 + term2 + term3) * expiry), 1e-10))
+            return float(
+                max((a / f_pow) * (1.0 + (term1 + term2 + term3) * expiry), 1e-10)
+            )
 
         log_fk = math.log(f / k)
         # Obloj (2008) z-factor matches Hagan at ATM and improves wing stability.
@@ -291,7 +295,9 @@ class SABRModel:
         corr1 = (one_minus_b**2 / 24.0) * (a**2) / (fk**one_minus_b)
         corr2 = 0.25 * r * b * v * a / fk_pow
         corr3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
-        return float(max(prefix * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10))
+        return float(
+            max(prefix * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
+        )
 
     def _raw_normal_vol(self, forward: float, strike: float, expiry: float) -> float:
         if expiry < 0:
@@ -311,7 +317,9 @@ class SABRModel:
             return float(max(a * z_over_x * (1.0 + corr * expiry), 1e-10))
 
         if f <= 0 or k <= 0:
-            raise ValueError("Shifted forward and strike must be strictly positive for beta > 0")
+            raise ValueError(
+                "Shifted forward and strike must be strictly positive for beta > 0"
+            )
         one_minus_b = 1.0 - b
         if abs(f - k) < 1e-12 * max(1.0, abs(f)):
             f_b = f**b
@@ -332,9 +340,13 @@ class SABRModel:
         corr1 = (-b * (2.0 - b) / 24.0) * (a**2) / (f_mid ** (2.0 * one_minus_b))
         corr2 = 0.25 * r * b * v * a / (f_mid**one_minus_b)
         corr3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
-        return float(max(base_vol * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10))
+        return float(
+            max(base_vol * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
+        )
 
-    def _safe_strike(self, forward: float, strike: float, expiry: float, vol_type: RateVolType) -> float:
+    def _safe_strike(
+        self, forward: float, strike: float, expiry: float, vol_type: RateVolType
+    ) -> float:
         """Clamp deep-wing strikes smoothly to avoid negative Hagan implied density."""
         if expiry <= 0:
             return strike
@@ -347,12 +359,21 @@ class SABRModel:
         return float(np.clip(strike, lo, hi))
 
     def normal_vol(
-        self, forward: float, strike: float | np.ndarray, expiry: float, *, safe_wings: bool = True
+        self,
+        forward: float,
+        strike: float | np.ndarray,
+        expiry: float,
+        *,
+        safe_wings: bool = True,
     ) -> float | np.ndarray:
         """Bachelier (Normal) implied volatility at `strike`."""
         arr = np.asarray(strike, float)
         if arr.ndim == 0:
-            k = self._safe_strike(forward, float(arr), expiry, RateVolType.NORMAL) if safe_wings else float(arr)
+            k = (
+                self._safe_strike(forward, float(arr), expiry, RateVolType.NORMAL)
+                if safe_wings
+                else float(arr)
+            )
             return self._raw_normal_vol(forward, k, expiry)
         if expiry < 0:
             raise ValueError("Expiry must be non-negative")
@@ -373,14 +394,18 @@ class SABRModel:
             z_over_x = _x_of_z_vec(zeta, r)
             return np.maximum(a * z_over_x * (1.0 + corr3 * expiry), 1e-10)
         if f <= 0 or np.any(k <= 0):
-            raise ValueError("Shifted forward and strike must be strictly positive for beta > 0")
+            raise ValueError(
+                "Shifted forward and strike must be strictly positive for beta > 0"
+            )
         one_minus_b = 1.0 - b
         atm_mask = np.abs(f - k) < 1e-12 * max(1.0, abs(f))
         f_mid = 0.5 * (f + k)
         if abs(one_minus_b) < 1e-10:
             log_fk = np.log(f / np.where(atm_mask, f, k))
             zeta = (v / a) * log_fk
-            base_vol = np.where(atm_mask, a * f, a * (f - k) / np.where(atm_mask, 1.0, log_fk))
+            base_vol = np.where(
+                atm_mask, a * f, a * (f - k) / np.where(atm_mask, 1.0, log_fk)
+            )
         else:
             diff_pow = f**one_minus_b - k**one_minus_b
             zeta = (v / a) * diff_pow / one_minus_b
@@ -392,15 +417,28 @@ class SABRModel:
         z_over_x = _x_of_z_vec(zeta, r)
         corr1 = (-b * (2.0 - b) / 24.0) * (a**2) / (f_mid ** (2.0 * one_minus_b))
         corr2 = 0.25 * r * b * v * a / (f_mid**one_minus_b)
-        return np.maximum(base_vol * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
+        return np.maximum(
+            base_vol * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10
+        )
 
     def black_vol(
-        self, forward: float, strike: float | np.ndarray, expiry: float, *, safe_wings: bool = True
+        self,
+        forward: float,
+        strike: float | np.ndarray,
+        expiry: float,
+        *,
+        safe_wings: bool = True,
     ) -> float | np.ndarray:
         """Shifted Black-76 implied volatility at `strike`."""
         arr = np.asarray(strike, float)
         if arr.ndim == 0:
-            k = self._safe_strike(forward, float(arr), expiry, RateVolType.SHIFTED_BLACK) if safe_wings else float(arr)
+            k = (
+                self._safe_strike(
+                    forward, float(arr), expiry, RateVolType.SHIFTED_BLACK
+                )
+                if safe_wings
+                else float(arr)
+            )
             return self._raw_black_vol(forward, k, expiry)
         if expiry < 0:
             raise ValueError("Expiry must be non-negative")
@@ -433,7 +471,9 @@ class SABRModel:
         corr1 = (one_minus_b**2 / 24.0) * (a**2) / (fk**one_minus_b)
         corr2 = 0.25 * r * b * v * a / fk_pow
         corr3 = ((2.0 - 3.0 * r * r) / 24.0) * v * v
-        return np.maximum(prefix * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10)
+        return np.maximum(
+            prefix * z_over_x * (1.0 + (corr1 + corr2 + corr3) * expiry), 1e-10
+        )
 
     def implied_vol(
         self,
@@ -472,7 +512,9 @@ class SABRModel:
         ks = np.sort(np.asarray(strikes, float))
         if ks.size < 3:
             return True
-        prices = np.array([self.price(forward, float(k), expiry, True, vol_type) for k in ks])
+        prices = np.array(
+            [self.price(forward, float(k), expiry, True, vol_type) for k in ks]
+        )
         slopes = np.diff(prices) / np.diff(ks)
         return bool(np.all(np.diff(slopes) >= -1e-10))
 
@@ -488,7 +530,9 @@ class SABRModel:
         vt = RateVolType(vol_type)
         vol = float(self.implied_vol(forward, strike, expiry, vt))
         if vt == RateVolType.NORMAL:
-            px, b_delta, b_gamma, b_vega, _ = bachelier_greeks(forward, strike, expiry, vol, is_call)
+            px, b_delta, b_gamma, b_vega, _ = bachelier_greeks(
+                forward, strike, expiry, vol, is_call
+            )
         else:
             px, b_delta, b_gamma, b_vega, _ = shifted_black_greeks(
                 forward, strike, expiry, vol, is_call, self.shift
@@ -507,13 +551,21 @@ class SABRModel:
 
         eps_a = max(self.alpha * 1e-3, 1e-6)
         m_up = SABRModel(self.alpha + eps_a, self.beta, self.rho, self.nu, self.shift)
-        m_dn = SABRModel(max(self.alpha - eps_a, 1e-8), self.beta, self.rho, self.nu, self.shift)
+        m_dn = SABRModel(
+            max(self.alpha - eps_a, 1e-8), self.beta, self.rho, self.nu, self.shift
+        )
         da = m_up.alpha - m_dn.alpha
         px_au = m_up.price(forward, strike, expiry, is_call, vt)
         px_ad = m_dn.price(forward, strike, expiry, is_call, vt)
         # Vanna: d^2 V / (dF dalpha), Volga: d^2 V / dalpha^2
-        d_au = (m_up.price(forward + eps_f, strike, expiry, is_call, vt) - m_up.price(forward - eps_f, strike, expiry, is_call, vt)) / (2.0 * eps_f)
-        d_ad = (m_dn.price(forward + eps_f, strike, expiry, is_call, vt) - m_dn.price(forward - eps_f, strike, expiry, is_call, vt)) / (2.0 * eps_f)
+        d_au = (
+            m_up.price(forward + eps_f, strike, expiry, is_call, vt)
+            - m_up.price(forward - eps_f, strike, expiry, is_call, vt)
+        ) / (2.0 * eps_f)
+        d_ad = (
+            m_dn.price(forward + eps_f, strike, expiry, is_call, vt)
+            - m_dn.price(forward - eps_f, strike, expiry, is_call, vt)
+        ) / (2.0 * eps_f)
         vanna = (d_au - d_ad) / da
         volga = (px_au - 2.0 * px + px_ad) / ((0.5 * da) ** 2)
         return SABRGreeks(
@@ -549,8 +601,14 @@ class SABRModel:
         f = forward + shift
         if beta > 0.0 and f <= 0:
             raise ValueError("Shifted forward must be positive for beta > 0")
-        guess = atm_vol if (vt == RateVolType.NORMAL and beta == 0.0) else (
-            atm_vol / (f**beta) if vt == RateVolType.NORMAL else atm_vol * (f ** (1.0 - beta))
+        guess = (
+            atm_vol
+            if (vt == RateVolType.NORMAL and beta == 0.0)
+            else (
+                atm_vol / (f**beta)
+                if vt == RateVolType.NORMAL
+                else atm_vol * (f ** (1.0 - beta))
+            )
         )
         guess = max(guess, 1e-6)
 
@@ -599,15 +657,30 @@ class SABRModel:
 
         if ks.size == 1:
             a0 = cls.alpha_from_atm(
-                forward, expiry, float(vs[0]), beta=beta, rho=0.0, nu=0.0, shift=shift, vol_type=vt
+                forward,
+                expiry,
+                float(vs[0]),
+                beta=beta,
+                rho=0.0,
+                nu=0.0,
+                shift=shift,
+                vol_type=vt,
             )
             return cls(a0, beta, 0.0, 0.0, shift)
 
         if anchor_atm and atm_vol is not None:
+
             def build(p):
                 rho, nu = float(p[0]), float(p[1])
                 a = cls.alpha_from_atm(
-                    forward, expiry, atm_vol, beta=beta, rho=rho, nu=nu, shift=shift, vol_type=vt
+                    forward,
+                    expiry,
+                    atm_vol,
+                    beta=beta,
+                    rho=rho,
+                    nu=nu,
+                    shift=shift,
+                    vol_type=vt,
                 )
                 return cls(a, beta, rho, nu, shift)
 

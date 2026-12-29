@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
-from typing import Sequence
+from datetime import timedelta
 
 from dateutil.relativedelta import relativedelta
 import numpy as np
@@ -13,7 +12,6 @@ import QuantLib as ql
 import ql_compat as qc  # ensures REPO_ROOT is on sys.path
 
 from fintoolsom.dates import (
-    Actual360,
     ModifiedFollowingConvention,
     Term,
     TermUnit,
@@ -31,13 +29,12 @@ from fintoolsom.derivatives import (
 from fintoolsom.derivatives.swaps import Swap, fixed_leg, overnight_leg
 from fintoolsom.market import (
     Currency,
-    CurrencyPair,
     Market,
     PaymentFrequency,
     TermRateIndex,
 )
 from fintoolsom.models import RateVolType, SABRModel
-from fintoolsom.rates import Linear, Rate, RateConvention, SOFR_CONVENTION
+from fintoolsom.rates import Rate, SOFR_CONVENTION
 from market_checks.build_quotes import ICP, SOFR
 from market_snapshot import MarketSnapshot, UFCLP, USDCLP
 
@@ -54,7 +51,9 @@ def compare_fx_forwards_and_ndfs(snap: MarketSnapshot) -> pd.DataFrame:
 
     # Wrap exact FT discount curves in QL handles
     ql_clp = qc.ft_curve_to_ql_discount_curve(market.get_discount_curve(Currency.CLP))
-    ql_usd_icp = qc.ft_curve_to_ql_discount_curve(market.get_discount_curve(Currency.USD))
+    ql_usd_icp = qc.ft_curve_to_ql_discount_curve(
+        market.get_discount_curve(Currency.USD)
+    )
     ql_clf = qc.ft_curve_to_ql_discount_curve(market.get_discount_curve(Currency.CLF))
 
     spot_usd = market.get_cash_fx_rate(USDCLP).value
@@ -63,13 +62,76 @@ def compare_fx_forwards_and_ndfs(snap: MarketSnapshot) -> pd.DataFrame:
     uf_known = snap.known_uf[last_uf_d] if snap.known_uf else spot_uf
 
     cases = [
-        ("USDCLP Deliverable 3M (Buy)", "fwd", USDCLP, 1_000_000.0, 995.0, as_of + relativedelta(months=3), None, True),
-        ("USDCLP Deliverable 1Y (Sell)", "fwd", USDCLP, 2_500_000.0, 1025.0, as_of + relativedelta(years=1), None, False),
-        ("USDCLP Deliverable 2Y (Buy)", "fwd", USDCLP, 1_000_000.0, 1005.0, as_of + relativedelta(years=2), None, True),
-        ("USDCLP NDF 6M (Buy)", "ndf", USDCLP, 1_500_000.0, 1000.0, as_of + relativedelta(months=6), as_of + relativedelta(months=6) - timedelta(days=2), True),
-        ("USDCLP NDF 18M (Sell)", "ndf", USDCLP, 2_000_000.0, 1030.0, as_of + relativedelta(months=18), as_of + relativedelta(months=18) - timedelta(days=2), False),
-        ("UFCLP NDF 6M (Buy)", "ndf_uf", UFCLP, 50_000.0, 42_000.0, as_of + relativedelta(months=6), as_of + relativedelta(months=6), True),
-        ("UFCLP NDF 1Y (Sell)", "ndf_uf", UFCLP, 30_000.0, 43_500.0, as_of + relativedelta(years=1), as_of + relativedelta(years=1), False),
+        (
+            "USDCLP Deliverable 3M (Buy)",
+            "fwd",
+            USDCLP,
+            1_000_000.0,
+            995.0,
+            as_of + relativedelta(months=3),
+            None,
+            True,
+        ),
+        (
+            "USDCLP Deliverable 1Y (Sell)",
+            "fwd",
+            USDCLP,
+            2_500_000.0,
+            1025.0,
+            as_of + relativedelta(years=1),
+            None,
+            False,
+        ),
+        (
+            "USDCLP Deliverable 2Y (Buy)",
+            "fwd",
+            USDCLP,
+            1_000_000.0,
+            1005.0,
+            as_of + relativedelta(years=2),
+            None,
+            True,
+        ),
+        (
+            "USDCLP NDF 6M (Buy)",
+            "ndf",
+            USDCLP,
+            1_500_000.0,
+            1000.0,
+            as_of + relativedelta(months=6),
+            as_of + relativedelta(months=6) - timedelta(days=2),
+            True,
+        ),
+        (
+            "USDCLP NDF 18M (Sell)",
+            "ndf",
+            USDCLP,
+            2_000_000.0,
+            1030.0,
+            as_of + relativedelta(months=18),
+            as_of + relativedelta(months=18) - timedelta(days=2),
+            False,
+        ),
+        (
+            "UFCLP NDF 6M (Buy)",
+            "ndf_uf",
+            UFCLP,
+            50_000.0,
+            42_000.0,
+            as_of + relativedelta(months=6),
+            as_of + relativedelta(months=6),
+            True,
+        ),
+        (
+            "UFCLP NDF 1Y (Sell)",
+            "ndf_uf",
+            UFCLP,
+            30_000.0,
+            43_500.0,
+            as_of + relativedelta(years=1),
+            as_of + relativedelta(years=1),
+            False,
+        ),
     ]
 
     rows = []
@@ -88,7 +150,11 @@ def compare_fx_forwards_and_ndfs(snap: MarketSnapshot) -> pd.DataFrame:
             inst = NDF(notional, strike, pay, is_buy, pair, fixing_date=fix)
             ft_mtm = float(calc.get_ndf_mtm(inst, market, Currency.CLP))
             q_fix = qc.to_ql_date(fix)
-            fwd_fx = spot_usd * float(ql_usd_icp.discount(q_fix)) / float(ql_clp.discount(q_fix))
+            fwd_fx = (
+                spot_usd
+                * float(ql_usd_icp.discount(q_fix))
+                / float(ql_clp.discount(q_fix))
+            )
             ql_mtm = sign * notional * (fwd_fx - strike) * df_clp_pay
         else:
             inst = NDF(notional, strike, pay, is_buy, pair, fixing_date=fix)
@@ -132,16 +198,86 @@ def compare_ois_swaps(snap: MarketSnapshot) -> pd.DataFrame:
 
     us_cal = ql.UnitedStates(ql.UnitedStates.FederalReserve)
     cl_cal = ql.Chile(ql.Chile.SSE)
-    ql_sofr_idx = ql.OvernightIndex("SOFR", 0, ql.USDCurrency(), us_cal, ql.Actual360(), ql_sofr_h)
-    ql_icp_idx = ql.OvernightIndex("ICP", 0, ql.CLPCurrency(), cl_cal, ql.Actual360(), ql_icp_h)
+    ql_sofr_idx = ql.OvernightIndex(
+        "SOFR", 0, ql.USDCurrency(), us_cal, ql.Actual360(), ql_sofr_h
+    )
+    ql_icp_idx = ql.OvernightIndex(
+        "ICP", 0, ql.CLPCurrency(), cl_cal, ql.Actual360(), ql_icp_h
+    )
 
     specs = [
-        ("SOFR 2Y Receive Fixed 4.50%", SOFR, Currency.USD, 10_000_000.0, 2, PaymentFrequency.ANNUAL, 0.0450, ql_sofr_idx, ql_sofr_h, us_cal),
-        ("SOFR 5Y Receive Fixed 4.20%", SOFR, Currency.USD, 10_000_000.0, 5, PaymentFrequency.ANNUAL, 0.0420, ql_sofr_idx, ql_sofr_h, us_cal),
-        ("SOFR 10Y Receive Fixed 5.00%", SOFR, Currency.USD, 10_000_000.0, 10, PaymentFrequency.ANNUAL, 0.0500, ql_sofr_idx, ql_sofr_h, us_cal),
-        ("ICP 2Y Receive Fixed 5.10%", ICP, Currency.CLP, 5_000_000_000.0, 2, PaymentFrequency.SEMIANNUAL, 0.0510, ql_icp_idx, ql_icp_h, cl_cal),
-        ("ICP 5Y Receive Fixed 5.80%", ICP, Currency.CLP, 5_000_000_000.0, 5, PaymentFrequency.SEMIANNUAL, 0.0580, ql_icp_idx, ql_icp_h, cl_cal),
-        ("ICP 10Y Receive Fixed 5.50%", ICP, Currency.CLP, 5_000_000_000.0, 10, PaymentFrequency.SEMIANNUAL, 0.0550, ql_icp_idx, ql_icp_h, cl_cal),
+        (
+            "SOFR 2Y Receive Fixed 4.50%",
+            SOFR,
+            Currency.USD,
+            10_000_000.0,
+            2,
+            PaymentFrequency.ANNUAL,
+            0.0450,
+            ql_sofr_idx,
+            ql_sofr_h,
+            us_cal,
+        ),
+        (
+            "SOFR 5Y Receive Fixed 4.20%",
+            SOFR,
+            Currency.USD,
+            10_000_000.0,
+            5,
+            PaymentFrequency.ANNUAL,
+            0.0420,
+            ql_sofr_idx,
+            ql_sofr_h,
+            us_cal,
+        ),
+        (
+            "SOFR 10Y Receive Fixed 5.00%",
+            SOFR,
+            Currency.USD,
+            10_000_000.0,
+            10,
+            PaymentFrequency.ANNUAL,
+            0.0500,
+            ql_sofr_idx,
+            ql_sofr_h,
+            us_cal,
+        ),
+        (
+            "ICP 2Y Receive Fixed 5.10%",
+            ICP,
+            Currency.CLP,
+            5_000_000_000.0,
+            2,
+            PaymentFrequency.SEMIANNUAL,
+            0.0510,
+            ql_icp_idx,
+            ql_icp_h,
+            cl_cal,
+        ),
+        (
+            "ICP 5Y Receive Fixed 5.80%",
+            ICP,
+            Currency.CLP,
+            5_000_000_000.0,
+            5,
+            PaymentFrequency.SEMIANNUAL,
+            0.0580,
+            ql_icp_idx,
+            ql_icp_h,
+            cl_cal,
+        ),
+        (
+            "ICP 10Y Receive Fixed 5.50%",
+            ICP,
+            Currency.CLP,
+            5_000_000_000.0,
+            10,
+            PaymentFrequency.SEMIANNUAL,
+            0.0550,
+            ql_icp_idx,
+            ql_icp_h,
+            cl_cal,
+        ),
     ]
 
     rows = []
@@ -195,14 +331,37 @@ def compare_ois_swaps(snap: MarketSnapshot) -> pd.DataFrame:
             currency=ccy,
             payment_lag=0,
         )
-        mtm_0 = float(calc.get_swap_mtm(Swap(receive_leg=rec_leg_0, pay_leg=pay_leg, collateral_index=idx), market, ccy))
-        mtm_1 = float(calc.get_swap_mtm(Swap(receive_leg=rec_leg_1, pay_leg=pay_leg, collateral_index=idx), market, ccy))
+        mtm_0 = float(
+            calc.get_swap_mtm(
+                Swap(receive_leg=rec_leg_0, pay_leg=pay_leg, collateral_index=idx),
+                market,
+                ccy,
+            )
+        )
+        mtm_1 = float(
+            calc.get_swap_mtm(
+                Swap(receive_leg=rec_leg_1, pay_leg=pay_leg, collateral_index=idx),
+                market,
+                ccy,
+            )
+        )
         ft_par = -mtm_0 / ((mtm_1 - mtm_0) / 0.01)
         # DV01 by +/- 1bp parallel bump on index curve
         crv = market.get_index_curve(idx)
-        mkt_up = Market(as_of, risk_free_index=market.risk_free_index, curves={**market.curves, idx: crv.parallel_bump_bps(1.0)})
-        mkt_dn = Market(as_of, risk_free_index=market.risk_free_index, curves={**market.curves, idx: crv.parallel_bump_bps(-1.0)})
-        ft_dv01 = (calc.get_swap_mtm(ft_swap, mkt_up, ccy) - calc.get_swap_mtm(ft_swap, mkt_dn, ccy)) / 2.0
+        mkt_up = Market(
+            as_of,
+            risk_free_index=market.risk_free_index,
+            curves={**market.curves, idx: crv.parallel_bump_bps(1.0)},
+        )
+        mkt_dn = Market(
+            as_of,
+            risk_free_index=market.risk_free_index,
+            curves={**market.curves, idx: crv.parallel_bump_bps(-1.0)},
+        )
+        ft_dv01 = (
+            calc.get_swap_mtm(ft_swap, mkt_up, ccy)
+            - calc.get_swap_mtm(ft_swap, mkt_dn, ccy)
+        ) / 2.0
 
         # Build exact same schedule in QuantLib
         ql_dates = [qc.to_ql_date(rec_leg.coupons[0].start_date)] + [
@@ -229,11 +388,29 @@ def compare_ois_swaps(snap: MarketSnapshot) -> pd.DataFrame:
         # QL DV01 via +/- 1bp parallel spread on QL curve
         spread_q = ql.SimpleQuote(0.0)
         bumped_h = ql.YieldTermStructureHandle(
-            ql.ZeroSpreadedTermStructure(ql_h, ql.QuoteHandle(spread_q), ql.Continuous, ql.Annual, ql.Actual365Fixed())
+            ql.ZeroSpreadedTermStructure(
+                ql_h,
+                ql.QuoteHandle(spread_q),
+                ql.Continuous,
+                ql.Annual,
+                ql.Actual365Fixed(),
+            )
         )
-        ql_idx_b = ql.OvernightIndex(idx.name, 0, ql_idx.currency(), ql_cal, ql.Actual360(), bumped_h)
+        ql_idx_b = ql.OvernightIndex(
+            idx.name, 0, ql_idx.currency(), ql_cal, ql.Actual360(), bumped_h
+        )
         ql_ois_b = ql.OvernightIndexedSwap(
-            ql.Swap.Receiver, notional, ql_sched, fix_rate, ql.Actual360(), ql_idx_b, 0.0, 0, ql.ModifiedFollowing, ql_cal, True
+            ql.Swap.Receiver,
+            notional,
+            ql_sched,
+            fix_rate,
+            ql.Actual360(),
+            ql_idx_b,
+            0.0,
+            0,
+            ql.ModifiedFollowing,
+            ql_cal,
+            True,
         )
         ql_ois_b.setPricingEngine(ql.DiscountingSwapEngine(bumped_h))
         spread_q.setValue(1e-4)
@@ -274,18 +451,26 @@ def compare_xccy_swaps(snap: MarketSnapshot) -> pd.DataFrame:
     spot = market.get_cash_fx_rate(USDCLP).value
     ql_icp_h = qc.ft_curve_to_ql_discount_curve(market.get_index_curve(ICP))
     ql_sofr_h = qc.ft_curve_to_ql_discount_curve(market.get_index_curve(SOFR))
-    ql_usd_icp_h = qc.ft_curve_to_ql_discount_curve(market.get_discount_curve(Currency.USD))
+    ql_usd_icp_h = qc.ft_curve_to_ql_discount_curve(
+        market.get_discount_curve(Currency.USD)
+    )
 
     # Build CLP|SOFR discount curve for SOFR-collateralized XCCY swap
     ft_icp = market.get_index_curve(ICP)
     ft_sofr = market.get_index_curve(SOFR)
     ft_usd = market.get_discount_curve(Currency.USD)
-    dates_all = sorted({as_of, *ft_icp.knot_dates, *ft_sofr.knot_dates, *ft_usd.knot_dates})
+    dates_all = sorted(
+        {as_of, *ft_icp.knot_dates, *ft_sofr.knot_dates, *ft_usd.knot_dates}
+    )
     clp_sofr_dfs = [
-        1.0 if d == as_of else float(ft_icp.get_df(d) * ft_sofr.get_df(d) / ft_usd.get_df(d))
+        1.0
+        if d == as_of
+        else float(ft_icp.get_df(d) * ft_sofr.get_df(d) / ft_usd.get_df(d))
         for d in dates_all
     ]
-    ql_clp_sofr = ql.DiscountCurve([qc.to_ql_date(d) for d in dates_all], clp_sofr_dfs, ql.Actual365Fixed())
+    ql_clp_sofr = ql.DiscountCurve(
+        [qc.to_ql_date(d) for d in dates_all], clp_sofr_dfs, ql.Actual365Fixed()
+    )
     ql_clp_sofr.enableExtrapolation()
     ql_clp_sofr_h = ql.YieldTermStructureHandle(ql_clp_sofr)
 
@@ -316,14 +501,20 @@ def compare_xccy_swaps(snap: MarketSnapshot) -> pd.DataFrame:
         index=SOFR,
         spread=Rate(SOFR.rate_convention, -0.0050),
     )
-    ft_xccy_basis = Swap(receive_leg=rec_icp, pay_leg=pay_sofr, collateral_index=ICP, is_deliverable=True)
+    ft_xccy_basis = Swap(
+        receive_leg=rec_icp, pay_leg=pay_sofr, collateral_index=ICP, is_deliverable=True
+    )
     ft_mtm_basis = float(calc.get_swap_mtm(ft_xccy_basis, market, Currency.CLP))
 
     # Price exact same legs in QuantLib CashFlows
     def _ql_overnight_leg_pv(leg, proj_h, disc_h):
         pv = 0.0
         for c in leg.coupons:
-            s, e, p = qc.to_ql_date(c.start_date), qc.to_ql_date(c.end_date), qc.to_ql_date(c.payment_date)
+            s, e, p = (
+                qc.to_ql_date(c.start_date),
+                qc.to_ql_date(c.end_date),
+                qc.to_ql_date(c.payment_date),
+            )
             fwd_acc = float(proj_h.discount(s)) / float(proj_h.discount(e)) - 1.0
             alpha = float(ql.Actual360().yearFraction(s, e))
             sp = c.spread.rate if c.spread else 0.0
@@ -334,27 +525,38 @@ def compare_xccy_swaps(snap: MarketSnapshot) -> pd.DataFrame:
     ql_rec_pv = _ql_overnight_leg_pv(rec_icp, ql_icp_h, ql_icp_h)
     ql_pay_pv_usd = _ql_overnight_leg_pv(pay_sofr, ql_sofr_h, ql_usd_icp_h)
     ql_mtm_basis = ql_rec_pv - ql_pay_pv_usd * spot
-    rows.append({
-        "swap": "XCCY 5Y Float-Float (ICP vs SOFR-50bp, CSA ICP)",
-        "ft_mtm_clp": ft_mtm_basis,
-        "ql_mtm_clp": ql_mtm_basis,
-        "diff_clp": ft_mtm_basis - ql_mtm_basis,
-        "rel_notional_bps": abs(ft_mtm_basis - ql_mtm_basis) / notional_clp * 1e4,
-    })
+    rows.append(
+        {
+            "swap": "XCCY 5Y Float-Float (ICP vs SOFR-50bp, CSA ICP)",
+            "ft_mtm_clp": ft_mtm_basis,
+            "ql_mtm_clp": ql_mtm_basis,
+            "diff_clp": ft_mtm_basis - ql_mtm_basis,
+            "rel_notional_bps": abs(ft_mtm_basis - ql_mtm_basis) / notional_clp * 1e4,
+        }
+    )
 
     # (B) Same swap under SOFR CSA collateral
-    ft_xccy_sofr_csa = Swap(receive_leg=rec_icp, pay_leg=pay_sofr, collateral_index=SOFR, is_deliverable=True)
+    ft_xccy_sofr_csa = Swap(
+        receive_leg=rec_icp,
+        pay_leg=pay_sofr,
+        collateral_index=SOFR,
+        is_deliverable=True,
+    )
     ft_mtm_sofr_csa = float(calc.get_swap_mtm(ft_xccy_sofr_csa, market, Currency.CLP))
     ql_rec_pv_sc = _ql_overnight_leg_pv(rec_icp, ql_icp_h, ql_clp_sofr_h)
     ql_pay_pv_sc = _ql_overnight_leg_pv(pay_sofr, ql_sofr_h, ql_sofr_h)
     ql_mtm_sofr_csa = ql_rec_pv_sc - ql_pay_pv_sc * spot
-    rows.append({
-        "swap": "XCCY 5Y Float-Float (ICP vs SOFR-50bp, CSA SOFR)",
-        "ft_mtm_clp": ft_mtm_sofr_csa,
-        "ql_mtm_clp": ql_mtm_sofr_csa,
-        "diff_clp": ft_mtm_sofr_csa - ql_mtm_sofr_csa,
-        "rel_notional_bps": abs(ft_mtm_sofr_csa - ql_mtm_sofr_csa) / notional_clp * 1e4,
-    })
+    rows.append(
+        {
+            "swap": "XCCY 5Y Float-Float (ICP vs SOFR-50bp, CSA SOFR)",
+            "ft_mtm_clp": ft_mtm_sofr_csa,
+            "ql_mtm_clp": ql_mtm_sofr_csa,
+            "diff_clp": ft_mtm_sofr_csa - ql_mtm_sofr_csa,
+            "rel_notional_bps": abs(ft_mtm_sofr_csa - ql_mtm_sofr_csa)
+            / notional_clp
+            * 1e4,
+        }
+    )
 
     # (C) 3Y Fixed-Fixed XCCY (Receive 5.5% CLP vs Pay 4.0% USD, CSA ICP)
     term_3y = Term(3, TermUnit.Y, adj_cl)
@@ -376,26 +578,40 @@ def compare_xccy_swaps(snap: MarketSnapshot) -> pd.DataFrame:
         rate=Rate(SOFR.rate_convention, 0.040),
         currency=Currency.USD,
     )
-    ft_xccy_ff = Swap(receive_leg=rec_fix_clp, pay_leg=pay_fix_usd, collateral_index=ICP, is_deliverable=True)
+    ft_xccy_ff = Swap(
+        receive_leg=rec_fix_clp,
+        pay_leg=pay_fix_usd,
+        collateral_index=ICP,
+        is_deliverable=True,
+    )
     ft_mtm_ff = float(calc.get_swap_mtm(ft_xccy_ff, market, Currency.CLP))
 
     def _ql_fixed_leg_pv(leg, disc_h):
         pv = 0.0
         for c in leg.coupons:
-            s, e, p = qc.to_ql_date(c.start_date), qc.to_ql_date(c.end_date), qc.to_ql_date(c.payment_date)
+            s, e, p = (
+                qc.to_ql_date(c.start_date),
+                qc.to_ql_date(c.end_date),
+                qc.to_ql_date(c.payment_date),
+            )
             alpha = float(ql.Actual360().yearFraction(s, e))
             cf = c.residual * c.rate.rate * alpha + c.amortization
             pv += cf * float(disc_h.discount(p))
         return pv
 
-    ql_mtm_ff = _ql_fixed_leg_pv(rec_fix_clp, ql_icp_h) - _ql_fixed_leg_pv(pay_fix_usd, ql_usd_icp_h) * spot
-    rows.append({
-        "swap": "XCCY 3Y Fixed-Fixed (5.5% CLP vs 4.0% USD, CSA ICP)",
-        "ft_mtm_clp": ft_mtm_ff,
-        "ql_mtm_clp": ql_mtm_ff,
-        "diff_clp": ft_mtm_ff - ql_mtm_ff,
-        "rel_notional_bps": abs(ft_mtm_ff - ql_mtm_ff) / notional_clp * 1e4,
-    })
+    ql_mtm_ff = (
+        _ql_fixed_leg_pv(rec_fix_clp, ql_icp_h)
+        - _ql_fixed_leg_pv(pay_fix_usd, ql_usd_icp_h) * spot
+    )
+    rows.append(
+        {
+            "swap": "XCCY 3Y Fixed-Fixed (5.5% CLP vs 4.0% USD, CSA ICP)",
+            "ft_mtm_clp": ft_mtm_ff,
+            "ql_mtm_clp": ql_mtm_ff,
+            "diff_clp": ft_mtm_ff - ql_mtm_ff,
+            "rel_notional_bps": abs(ft_mtm_ff - ql_mtm_ff) / notional_clp * 1e4,
+        }
+    )
 
     return pd.DataFrame(rows)
 
@@ -439,13 +655,26 @@ def compare_fx_options(snap: MarketSnapshot) -> pd.DataFrame:
                 opt = opt_cls(notional, strike, mat, USDCLP)
                 # Read implied vol from Bloomberg FX surface at this (days, strike)
                 vol = float(vol_surf.get_volatility(float(np.log(strike / fwd)), days))
-                ft_mtm = float(calc.get_option_mtm(opt, as_of, spot, vol, dom_curve, for_curve))
-                ft_delta = float(calc.get_option_delta(opt, as_of, spot, vol, dom_curve, for_curve))
-                ft_gamma = float(calc.get_option_gamma(opt, as_of, spot, vol, dom_curve, for_curve))
-                ft_vega = float(calc.get_option_vega(opt, as_of, spot, vol, dom_curve, for_curve))
+                ft_mtm = float(
+                    calc.get_option_mtm(opt, as_of, spot, vol, dom_curve, for_curve)
+                )
+                ft_delta = float(
+                    calc.get_option_delta(opt, as_of, spot, vol, dom_curve, for_curve)
+                )
+                ft_gamma = float(
+                    calc.get_option_gamma(opt, as_of, spot, vol, dom_curve, for_curve)
+                )
+                ft_vega = float(
+                    calc.get_option_vega(opt, as_of, spot, vol, dom_curve, for_curve)
+                )
 
                 ql_vol_h = ql.BlackVolTermStructureHandle(
-                    ql.BlackConstantVol(qc.to_ql_date(as_of), ql.NullCalendar(), vol, ql.Actual365Fixed())
+                    ql.BlackConstantVol(
+                        qc.to_ql_date(as_of),
+                        ql.NullCalendar(),
+                        vol,
+                        ql.Actual365Fixed(),
+                    )
                 )
                 proc = ql.GarmanKohlagenProcess(spot_h, ql_for, ql_dom, ql_vol_h)
                 ql_opt = ql.VanillaOption(
@@ -461,7 +690,9 @@ def compare_fx_options(snap: MarketSnapshot) -> pd.DataFrame:
 
                 # Check vega scaling in fintoolsom (per 1% or per 1.0)
                 vega_ratio = ft_vega / ql_vega if abs(ql_vega) > 1e-12 else 1.0
-                ql_vega_scaled = ql_vega * (0.01 if abs(vega_ratio - 0.01) < 1e-3 else 1.0)
+                ql_vega_scaled = ql_vega * (
+                    0.01 if abs(vega_ratio - 0.01) < 1e-3 else 1.0
+                )
 
                 rows.append(
                     {
@@ -529,7 +760,12 @@ def compare_caps_and_floors(snap: MarketSnapshot) -> pd.DataFrame:
     term_3y = Term(3, TermUnit.Y, us_adj)
 
     rows = []
-    for is_cap, strike in ((True, 0.045), (True, 0.055), (False, 0.040), (False, 0.045)):
+    for is_cap, strike in (
+        (True, 0.045),
+        (True, 0.055),
+        (False, 0.040),
+        (False, 0.045),
+    ):
         ft_cf = (
             build_ft_cap(
                 notional,
@@ -557,6 +793,7 @@ def compare_caps_and_floors(snap: MarketSnapshot) -> pd.DataFrame:
         )
         future_caplets = tuple(c for c in ft_cf.caplets if c.fixing_date > as_of)
         from fintoolsom.derivatives.options.cap_floor import CapFloorOption
+
         ft_cf = CapFloorOption(future_caplets, is_cap=is_cap, is_buy=True)
 
         # Build matching QL caplets via exact dates and blackFormula / bachelierBlackFormula
@@ -638,18 +875,34 @@ def compare_swaptions(snap: MarketSnapshot) -> pd.DataFrame:
 
         # Compute ATM forward par swap rate first
         probe = Swaption.from_terms(
-            notional, 0.045, expiry, swap_term, SOFR,
-            frequency=PaymentFrequency.ANNUAL, adj_convention=us_adj,
-            payer=True, swap_start_date=swap_start, collateral_index=SOFR,
+            notional,
+            0.045,
+            expiry,
+            swap_term,
+            SOFR,
+            frequency=PaymentFrequency.ANNUAL,
+            adj_convention=us_adj,
+            payer=True,
+            swap_start_date=swap_start,
+            collateral_index=SOFR,
         )
-        par_rate = float(calc.get_swaption_greeks(probe, market, Currency.USD, vol=0.009).forward)
+        par_rate = float(
+            calc.get_swaption_greeks(probe, market, Currency.USD, vol=0.009).forward
+        )
 
         for payer, strike_shift in ((True, 0.0), (True, 0.0050), (False, -0.0050)):
             strike = par_rate + strike_shift
             ft_swpn = Swaption.from_terms(
-                notional, strike, expiry, swap_term, SOFR,
-                frequency=PaymentFrequency.ANNUAL, adj_convention=us_adj,
-                payer=payer, swap_start_date=swap_start, collateral_index=SOFR,
+                notional,
+                strike,
+                expiry,
+                swap_term,
+                SOFR,
+                frequency=PaymentFrequency.ANNUAL,
+                adj_convention=us_adj,
+                payer=payer,
+                swap_start_date=swap_start,
+                collateral_index=SOFR,
             )
 
             # Build exact matching QL OvernightIndexedSwap + Swaption
@@ -683,18 +936,23 @@ def compare_swaptions(snap: MarketSnapshot) -> pd.DataFrame:
                 )
                 if vt == RateVolType.NORMAL:
                     eng = ql.BachelierSwaptionEngine(
-                        ql_sofr_h, ql.QuoteHandle(ql.SimpleQuote(vol)), ql.Actual365Fixed()
+                        ql_sofr_h,
+                        ql.QuoteHandle(ql.SimpleQuote(vol)),
+                        ql.Actual365Fixed(),
                     )
                 else:
                     eng = ql.BlackSwaptionEngine(
-                        ql_sofr_h, ql.QuoteHandle(ql.SimpleQuote(vol)), ql.Actual365Fixed(), shift
+                        ql_sofr_h,
+                        ql.QuoteHandle(ql.SimpleQuote(vol)),
+                        ql.Actual365Fixed(),
+                        shift,
                     )
                 ql_swpn.setPricingEngine(eng)
                 ql_mtm = float(ql_swpn.NPV())
 
                 rows.append(
                     {
-                        "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({strike_shift*1e4:+.0f}bp)",
+                        "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({strike_shift * 1e4:+.0f}bp)",
                         "model": model_lbl,
                         "par_pct": par_rate * 100.0,
                         "ft_mtm_usd": ft_g.mtm,

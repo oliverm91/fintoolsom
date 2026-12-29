@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Sequence
 
 from dateutil.relativedelta import relativedelta
 import numpy as np
@@ -12,11 +11,8 @@ import QuantLib as ql
 
 import ql_compat as qc  # ensures REPO_ROOT is on sys.path
 
-from fintoolsom.dates import Actual365, ActualActualICMA
+from fintoolsom.dates import ActualActualICMA
 from fintoolsom.fixedIncome import (
-    BondYieldConvention,
-    Coupon,
-    Coupons,
     InternationalBond,
 )
 from fintoolsom.models.NelsonSiegelSvensson import (
@@ -27,7 +23,6 @@ from fintoolsom.models.NelsonSiegelSvensson import (
 from fintoolsom.rates import (
     Compounded,
     Curve,
-    Linear,
     ModelCurve,
     PillarCurve,
     Rate,
@@ -58,7 +53,11 @@ def compare_nss_direct_formula(as_of: date) -> pd.DataFrame:
     ft_nss_curve = ModelCurve(as_of, ft_nss, as_of + relativedelta(years=30))
 
     ql_ns = ql.FittedBondDiscountCurve(
-        qd0, ql.NelsonSiegelFitting(), ql.Array([b0, b1, b2, k1]), max_d, ql.Actual365Fixed()
+        qd0,
+        ql.NelsonSiegelFitting(),
+        ql.Array([b0, b1, b2, k1]),
+        max_d,
+        ql.Actual365Fixed(),
     )
     ql_nss = ql.FittedBondDiscountCurve(
         qd0,
@@ -223,7 +222,20 @@ def compare_nss_fit_to_coupon_bonds(
 
     maturities_yr = (1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20)
     # Realistic semi-annual US Treasury-style coupon bonds with staggered coupons
-    coupon_rates = (0.042, 0.044, 0.045, 0.046, 0.047, 0.048, 0.049, 0.050, 0.051, 0.052, 0.053, 0.054)
+    coupon_rates = (
+        0.042,
+        0.044,
+        0.045,
+        0.046,
+        0.047,
+        0.048,
+        0.049,
+        0.050,
+        0.051,
+        0.052,
+        0.053,
+        0.054,
+    )
 
     ft_bonds_irrs: list[tuple[InternationalBond, Rate]] = []
     ql_helpers = []
@@ -383,15 +395,15 @@ def _build_annual_swaption_pair(
     from fintoolsom.calibration.options import Swaption as CalSwaption
 
     # Exact Act/365 dates: expiry = 365*expiry_yr days, annual coupons 365 days apart
-    t_exp = float(expiry_yr)
     times = tuple(float(expiry_yr + k) for k in range(tenor_yr + 1))
     accruals = tuple(1.0 for _ in range(tenor_yr))
     ft_swpn = CalSwaption(
         times=times, strike=strike, price=0.0, payer=payer, accruals=accruals
     )
 
-    qd0 = qc.to_ql_date(as_of)
-    ql_dates = [qc.to_ql_date(as_of + timedelta(days=int(round(t * 365)))) for t in times]
+    ql_dates = [
+        qc.to_ql_date(as_of + timedelta(days=int(round(t * 365)))) for t in times
+    ]
     ql_sched = ql.Schedule(ql_dates, ql.NullCalendar(), ql.Unadjusted)
     ql_ibor = ql.IborIndex(
         "ANN1Y",
@@ -499,7 +511,7 @@ def compare_hull_white_1f(
             ql_px = float(ql_s.NPV())
             swpn_rows.append(
                 {
-                    "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({shift*1e4:+.0f}bp)",
+                    "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({shift * 1e4:+.0f}bp)",
                     "par_pct": par * 100.0,
                     "fintoolsom_bps": ft_px * 1e4,
                     "quantlib_bps": ql_px * 1e4,
@@ -552,7 +564,10 @@ def compare_g2_plus_plus(
     opt_rows = []
     for t_exp, t_mat in ((1.0, 3.0), (2.0, 5.0), (5.0, 10.0)):
         fwd_p = float(ft_g2.get_df(t_mat) / ft_g2.get_df(t_exp))
-        for is_call, ql_t, lbl in ((True, ql.Option.Call, "Call"), (False, ql.Option.Put, "Put")):
+        for is_call, ql_t, lbl in (
+            (True, ql.Option.Call, "Call"),
+            (False, ql.Option.Put, "Put"),
+        ):
             ft_px = float(ft_g2.bond_option(t_exp, t_mat, fwd_p, is_call=is_call))
             ql_px = float(ql_g2.discountBondOption(ql_t, fwd_p, t_exp, t_mat))
             opt_rows.append(
@@ -581,7 +596,7 @@ def compare_g2_plus_plus(
             ql_px = float(ql_s.NPV())
             swpn_rows.append(
                 {
-                    "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({shift*1e4:+.0f}bp)",
+                    "swaption": f"{exp_y}Yx{ten_y}Y {'Payer' if payer else 'Rcvr'} ({shift * 1e4:+.0f}bp)",
                     "fintoolsom_bps": ft_px * 1e4,
                     "quantlib_bps": ql_px * 1e4,
                     "diff_bps": (ft_px - ql_px) * 1e4,
@@ -610,8 +625,16 @@ def compare_vasicek_and_cir() -> tuple[pd.DataFrame, pd.DataFrame]:
     term_rows = []
     for T in (0.5, 1.0, 2.0, 5.0, 10.0, 20.0):
         for name, ft_p, ql_p in (
-            ("Vasicek", float(ft_vas.bond_price(0.0, T, ft_vas.initial_state)), float(ql_vas.discountBond(0.0, T, r0))),
-            ("CIR", float(ft_cir.bond_price(0.0, T, ft_cir.initial_state)), float(ql_cir.discountBond(0.0, T, r0))),
+            (
+                "Vasicek",
+                float(ft_vas.bond_price(0.0, T, ft_vas.initial_state)),
+                float(ql_vas.discountBond(0.0, T, r0)),
+            ),
+            (
+                "CIR",
+                float(ft_cir.bond_price(0.0, T, ft_cir.initial_state)),
+                float(ql_cir.discountBond(0.0, T, r0)),
+            ),
         ):
             term_rows.append(
                 {
@@ -627,7 +650,10 @@ def compare_vasicek_and_cir() -> tuple[pd.DataFrame, pd.DataFrame]:
     cir_opt_rows = []
     for t_exp, t_mat in ((1.0, 3.0), (2.0, 5.0), (3.0, 8.0)):
         fwd_p = float(ft_cir.get_df(t_mat) / ft_cir.get_df(t_exp))
-        for is_call, ql_t, lbl in ((True, ql.Option.Call, "Call"), (False, ql.Option.Put, "Put")):
+        for is_call, ql_t, lbl in (
+            (True, ql.Option.Call, "Call"),
+            (False, ql.Option.Put, "Put"),
+        ):
             ft_px = float(ft_cir.bond_option(t_exp, t_mat, fwd_p, is_call=is_call))
             ql_px = float(ql_cir.discountBondOption(ql_t, fwd_p, t_exp, t_mat))
             cir_opt_rows.append(
@@ -676,7 +702,10 @@ def compare_heston_fx(
         fwd = spot * df_f / df_d
         for m in (0.85, 0.95, 1.00, 1.05, 1.15):
             k = round(fwd * m, 2)
-            for is_call, ql_t, lbl in ((True, ql.Option.Call, "Call"), (False, ql.Option.Put, "Put")):
+            for is_call, ql_t, lbl in (
+                (True, ql.Option.Call, "Call"),
+                (False, ql.Option.Put, "Put"),
+            ):
                 ft_px = float(ft_hest.option_price(T, fwd, k, df=df_d, is_call=is_call))
                 opt = ql.VanillaOption(
                     ql.PlainVanillaPayoff(ql_t, k), ql.EuropeanExercise(mat)
@@ -747,8 +776,11 @@ def compare_hw_swaption_calibration(
         par = (p0 - ps[-1]) / annuity
         mkt_px = float(annuity * bachelier_price(par, par, float(exp_y), nvol, True))
 
-        ft_s, ql_s = _build_annual_swaption_pair(as_of, ql_h, exp_y, ten_y, par, payer=True)
+        ft_s, ql_s = _build_annual_swaption_pair(
+            as_of, ql_h, exp_y, ten_y, par, payer=True
+        )
         from dataclasses import replace as dc_replace
+
         ft_targets.append(dc_replace(ft_s, price=mkt_px, weight=1.0))
 
         h = ql.SwaptionHelper(
@@ -787,7 +819,9 @@ def compare_hw_swaption_calibration(
     ql_a, ql_sigma = [float(x) for x in ql_hw.params()]
 
     rows = []
-    for (exp_y, ten_y, nvol_bps, par, mkt_px), ft_t, h in zip(meta, ft_targets, ql_helpers):
+    for (exp_y, ten_y, nvol_bps, par, mkt_px), ft_t, h in zip(
+        meta, ft_targets, ql_helpers
+    ):
         ft_mod = float(ft_t.value(ft_hw))
         ql_mod = float(h.modelValue())
         rows.append(
@@ -884,15 +918,21 @@ def compare_mc_hull_white_1f(
     # Quarterly dates 0..5Y (exact multiples of 91.25d -> use 1Y..5Y exact 365*k days)
     horizons_yr = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0]
     dates = [as_of + timedelta(days=int(round(t * 365))) for t in horizons_yr]
-    grid_times = np.array([0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float)
+    grid_times = np.array(
+        [0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float
+    )
 
     # 1. fintoolsom MarketSimulator
     ft_hw = HullWhite1F(a=a, sigma=sigma).fit_curve(sofr_crv)
     spec = ModelSet().add_curve(SOFR, HullWhite1F(a=a, sigma=sigma))
-    sim = MarketSimulator(spec).simulate(snap.market, dates, n_paths, measure="Q", seed=seed)
+    sim = MarketSimulator(spec).simulate(
+        snap.market, dates, n_paths, measure="Q", seed=seed
+    )
 
     # 2. QuantLib HullWhiteProcess
-    ql_r, ql_df = _ql_hw_paths(ql_h, a, sigma, grid_times, n_paths, substeps_per_period=8, seed=seed)
+    ql_r, ql_df = _ql_hw_paths(
+        ql_h, a, sigma, grid_times, n_paths, substeps_per_period=8, seed=seed
+    )
 
     # A. Martingale check: E^Q[D(0, T)] vs P_mkt(0, T)
     mart_rows = []
@@ -925,7 +965,9 @@ def compare_mc_hull_white_1f(
     ft_p25 = ft_hw.bond_price(t_2y, t_5y, ft_x2[:, None])
     ft_z25 = -np.log(ft_p25) / 3.0
 
-    ql_p25 = np.array([float(ql_hw.discountBond(t_2y, t_5y, float(r))) for r in ql_r[idx_2y]])
+    ql_p25 = np.array(
+        [float(ql_hw.discountBond(t_2y, t_5y, float(r))) for r in ql_r[idx_2y]]
+    )
     ql_z25 = -np.log(ql_p25) / 3.0
 
     dist_rows = []
@@ -1025,12 +1067,18 @@ def compare_mc_g2_plus_plus(
 
     horizons_yr = [1.0, 2.0, 3.0, 5.0]
     dates = [as_of + timedelta(days=int(round(t * 365))) for t in horizons_yr]
-    grid_times = np.array([0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float)
+    grid_times = np.array(
+        [0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float
+    )
 
     # fintoolsom simulation
     ft_g2 = G2PlusPlus(a=a, b=b, sigma=sigma, eta=eta, rho=rho).fit_curve(sofr_crv)
-    spec = ModelSet().add_curve(SOFR, G2PlusPlus(a=a, b=b, sigma=sigma, eta=eta, rho=rho))
-    sim = MarketSimulator(spec).simulate(snap.market, dates, n_paths, measure="Q", seed=seed)
+    spec = ModelSet().add_curve(
+        SOFR, G2PlusPlus(a=a, b=b, sigma=sigma, eta=eta, rho=rho)
+    )
+    sim = MarketSimulator(spec).simulate(
+        snap.market, dates, n_paths, measure="Q", seed=seed
+    )
 
     # QuantLib G2Process simulation (2 factors x, y)
     tgrid = ql.TimeGrid(grid_times.tolist())
@@ -1059,10 +1107,18 @@ def compare_mc_g2_plus_plus(
     ft_slope = (ft_z10 - ft_z2) * 1e4  # bps
 
     ql_z2 = np.array(
-        [-np.log(float(ql_g2.discountBond(t_2y, t_2y + 2.0, ql.Array(xy.tolist())))) / 2.0 for xy in ql_xy2]
+        [
+            -np.log(float(ql_g2.discountBond(t_2y, t_2y + 2.0, ql.Array(xy.tolist()))))
+            / 2.0
+            for xy in ql_xy2
+        ]
     )
     ql_z10 = np.array(
-        [-np.log(float(ql_g2.discountBond(t_2y, t_2y + 10.0, ql.Array(xy.tolist())))) / 10.0 for xy in ql_xy2]
+        [
+            -np.log(float(ql_g2.discountBond(t_2y, t_2y + 10.0, ql.Array(xy.tolist()))))
+            / 10.0
+            for xy in ql_xy2
+        ]
     )
     ql_slope = (ql_z10 - ql_z2) * 1e4
 
@@ -1121,7 +1177,12 @@ def compare_mc_g2_plus_plus(
                 "z_score": (m - mkt_p) / max(se, 1e-12),
             }
         )
-    return {"summary": df, "martingale": pd.DataFrame(mart), "ft_slope": ft_slope, "ql_slope": ql_slope}
+    return {
+        "summary": df,
+        "martingale": pd.DataFrame(mart),
+        "ft_slope": ft_slope,
+        "ql_slope": ql_slope,
+    }
 
 
 def compare_mc_correlated_ir_fx(
@@ -1159,7 +1220,9 @@ def compare_mc_correlated_ir_fx(
 
     horizons_yr = [0.5, 1.0, 2.0, 3.0]
     dates = [as_of + timedelta(days=int(round(t * 365))) for t in horizons_yr]
-    grid_times = np.array([0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float)
+    grid_times = np.array(
+        [0.0] + [(d - as_of).days / 365.0 for d in dates], dtype=float
+    )
 
     # 1. fintoolsom correlated ModelSet
     spec = (
@@ -1178,11 +1241,15 @@ def compare_mc_correlated_ir_fx(
     ql_icp_h = qc.ft_curve_to_ql_discount_curve(icp_crv)
     ql_usd_h = qc.ft_curve_to_ql_discount_curve(usd_crv)
     ql_vol_h = ql.BlackVolTermStructureHandle(
-        ql.BlackConstantVol(qc.to_ql_date(as_of), ql.NullCalendar(), sig_fx, ql.Actual365Fixed())
+        ql.BlackConstantVol(
+            qc.to_ql_date(as_of), ql.NullCalendar(), sig_fx, ql.Actual365Fixed()
+        )
     )
     p_icp = ql.HullWhiteProcess(ql_icp_h, a_d, sig_d)
     p_usd = ql.HullWhiteProcess(ql_usd_h, a_f, sig_f)
-    p_fx = ql.GarmanKohlagenProcess(ql.QuoteHandle(ql.SimpleQuote(spot)), ql_usd_h, ql_icp_h, ql_vol_h)
+    p_fx = ql.GarmanKohlagenProcess(
+        ql.QuoteHandle(ql.SimpleQuote(spot)), ql_usd_h, ql_icp_h, ql_vol_h
+    )
 
     ql_corr = ql.Matrix(3, 3)
     for i in range(3):
@@ -1237,7 +1304,6 @@ def compare_mc_correlated_ir_fx(
         ft_imp_fwd = ft_pv / float(ft_disc.mean())
 
         ql_s = ql_fx[i]
-        ql_pv = float(df_d_mkt * ql_s.mean())  # deterministic-rate GK martingale check
         ql_imp_fwd = float(ql_s.mean())
 
         mart_rows.append(
@@ -1257,7 +1323,11 @@ def compare_mc_correlated_ir_fx(
     # Realized cross-factor correlation at 1Y
     d_1y = dates[1]
     ft_mat = np.column_stack(
-        [sim.states[d_1y][:, 0], sim.states[d_1y][:, 1], np.log(sim.cash_fx[USDCLP][d_1y] / spot)]
+        [
+            sim.states[d_1y][:, 0],
+            sim.states[d_1y][:, 1],
+            np.log(sim.cash_fx[USDCLP][d_1y] / spot),
+        ]
     )
     ql_mat = np.column_stack([ql_r_d[2], ql_r_f[2], np.log(ql_fx[2] / spot)])
     ft_corr = np.corrcoef(ft_mat.T)
@@ -1304,10 +1374,10 @@ def compare_swap_exposure_and_xva(
     from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
     from fintoolsom.derivatives import Calculator
     from fintoolsom.derivatives.swaps import Swap, fixed_leg, overnight_leg
-    from fintoolsom.market import Currency, Market, PaymentFrequency
+    from fintoolsom.market import Currency, Market
     from fintoolsom.models import HullWhite1F
-    from fintoolsom.portfolio import Portfolio, Position, ScenarioValuation
-    from fintoolsom.risk import Counterparty, ExposureCalculator, NettingSet, XVACalculator
+    from fintoolsom.portfolio import Portfolio, Position
+    from fintoolsom.risk import ExposureCalculator, NettingSet, XVACalculator
     from fintoolsom.simulation import MarketSimulator, ModelSet
     from market_checks.build_quotes import SOFR
 
@@ -1335,21 +1405,44 @@ def compare_swap_exposure_and_xva(
     )
     # Solve exact par rate
     r0_leg = fixed_leg(
-        notional=notional, start_date=as_of, term=term_5y, frequency="ANNUAL",
-        adj_convention=adj, rate=Rate(SOFR.rate_convention, 0.0), currency=Currency.USD,
+        notional=notional,
+        start_date=as_of,
+        term=term_5y,
+        frequency="ANNUAL",
+        adj_convention=adj,
+        rate=Rate(SOFR.rate_convention, 0.0),
+        currency=Currency.USD,
     )
     r1_leg = fixed_leg(
-        notional=notional, start_date=as_of, term=term_5y, frequency="ANNUAL",
-        adj_convention=adj, rate=Rate(SOFR.rate_convention, 0.01), currency=Currency.USD,
+        notional=notional,
+        start_date=as_of,
+        term=term_5y,
+        frequency="ANNUAL",
+        adj_convention=adj,
+        rate=Rate(SOFR.rate_convention, 0.01),
+        currency=Currency.USD,
     )
     calc = Calculator()
-    m0 = calc.get_swap_mtm(Swap(receive_leg=r0_leg, pay_leg=pay_leg, collateral_index=SOFR), usd_mkt, Currency.USD)
-    m1 = calc.get_swap_mtm(Swap(receive_leg=r1_leg, pay_leg=pay_leg, collateral_index=SOFR), usd_mkt, Currency.USD)
+    m0 = calc.get_swap_mtm(
+        Swap(receive_leg=r0_leg, pay_leg=pay_leg, collateral_index=SOFR),
+        usd_mkt,
+        Currency.USD,
+    )
+    m1 = calc.get_swap_mtm(
+        Swap(receive_leg=r1_leg, pay_leg=pay_leg, collateral_index=SOFR),
+        usd_mkt,
+        Currency.USD,
+    )
     par_rate = -m0 / ((m1 - m0) / 0.01)
 
     rec_leg = fixed_leg(
-        notional=notional, start_date=as_of, term=term_5y, frequency="ANNUAL",
-        adj_convention=adj, rate=Rate(SOFR.rate_convention, par_rate), currency=Currency.USD,
+        notional=notional,
+        start_date=as_of,
+        term=term_5y,
+        frequency="ANNUAL",
+        adj_convention=adj,
+        rate=Rate(SOFR.rate_convention, par_rate),
+        currency=Currency.USD,
     )
     ft_swap = Swap(receive_leg=rec_leg, pay_leg=pay_leg, collateral_index=SOFR)
 
@@ -1368,16 +1461,25 @@ def compare_swap_exposure_and_xva(
         from fintoolsom.simulation import SimulationGrid
 
         reports = set(grid_dates)
-        reports.update(as_of + timedelta(days=i) for i in range(10, (mat - as_of).days, 10))
-        grid_dates = list(SimulationGrid.from_portfolio(
-            pf, as_of, reports, agreements=[c for c in fva_cases.values() if c is not None]
-        ))
+        reports.update(
+            as_of + timedelta(days=i) for i in range(10, (mat - as_of).days, 10)
+        )
+        grid_dates = list(
+            SimulationGrid.from_portfolio(
+                pf,
+                as_of,
+                reports,
+                agreements=[c for c in fva_cases.values() if c is not None],
+            )
+        )
     all_dates = [as_of, *grid_dates]
     grid_times = np.array([(d - as_of).days / 365.0 for d in all_dates], dtype=float)
 
     # 1. fintoolsom simulation + ScenarioValuation + Exposure + XVA
     spec = ModelSet().add_curve(SOFR, HullWhite1F(a=a, sigma=sigma))
-    sim = MarketSimulator(spec).simulate(usd_mkt, grid_dates, n_paths, measure="Q", seed=seed)
+    sim = MarketSimulator(spec).simulate(
+        usd_mkt, grid_dates, n_paths, measure="Q", seed=seed
+    )
     val = pf.valuate_scenarios(sim, currency=Currency.USD)
 
     cpty_surv = SurvivalCurve.from_flat_hazard(
@@ -1387,19 +1489,27 @@ def compare_swap_exposure_and_xva(
         as_of, own_hazard, measure="Q", recovery_rate=recovery
     )
     ns = NettingSet(("SOFR_5Y",), close_out_netting=True)
-    cpty = Counterparty("CPTY_A", (ns,), survival_curve=cpty_surv)
 
     exp_ft = ExposureCalculator.calculate(val, (ns,), simulation=sim)
     xva_ft = XVACalculator.calculate(exp_ft, counterparty=cpty_surv, own=own_surv)
 
     # 2. QuantLib pathwise swap exposure on HullWhiteProcess paths
-    ql_r, ql_df = _ql_hw_paths(ql_h, a, sigma, grid_times, n_paths, substeps_per_period=6, seed=seed)
+    ql_r, ql_df = _ql_hw_paths(
+        ql_h, a, sigma, grid_times, n_paths, substeps_per_period=6, seed=seed
+    )
 
     # Precompute coupon times & accruals for exact fast vectorized QL Hull-White bond pricing
-    cpn_starts = np.array([(c.start_date - as_of).days / 365.0 for c in rec_leg.coupons], dtype=float)
-    cpn_ends = np.array([(c.end_date - as_of).days / 365.0 for c in rec_leg.coupons], dtype=float)
+    cpn_starts = np.array(
+        [(c.start_date - as_of).days / 365.0 for c in rec_leg.coupons], dtype=float
+    )
+    cpn_ends = np.array(
+        [(c.end_date - as_of).days / 365.0 for c in rec_leg.coupons], dtype=float
+    )
     cpn_alphas = np.array(
-        [SOFR.rate_convention.get_time_fraction(c.start_date, c.end_date) for c in rec_leg.coupons],
+        [
+            SOFR.rate_convention.get_time_fraction(c.start_date, c.end_date)
+            for c in rec_leg.coupons
+        ],
         dtype=float,
     )
 
@@ -1421,7 +1531,9 @@ def compare_swap_exposure_and_xva(
         p_ends = np.empty((len(rem), n_paths), dtype=float)
         for idx_r, ci in enumerate(rem):
             te = float(cpn_ends[ci])
-            p_ends[idx_r] = [float(ql_hw.discountBond(float(tk), te, float(rv))) for rv in r_vec]
+            p_ends[idx_r] = [
+                float(ql_hw.discountBond(float(tk), te, float(rv))) for rv in r_vec
+            ]
 
         # Fixed leg PV (interest + final principal)
         fix_pv = notional * (
@@ -1432,7 +1544,12 @@ def compare_swap_exposure_and_xva(
         first_ci = rem[0]
         ts_first = float(cpn_starts[first_ci])
         if ts_first >= tk - 1e-12:
-            p_start = np.array([float(ql_hw.discountBond(float(tk), ts_first, float(rv))) for rv in r_vec])
+            p_start = np.array(
+                [
+                    float(ql_hw.discountBond(float(tk), ts_first, float(rv)))
+                    for rv in r_vec
+                ]
+            )
             flt_pv = notional * p_start
         else:
             # Find closest grid index for ts_first (annual coupons align with quarterly grid!)
@@ -1481,13 +1598,41 @@ def compare_swap_exposure_and_xva(
 
     xva_df = pd.DataFrame(
         [
-            {"metric": "Peak EE (USD)", "fintoolsom": float(exp_ft.ee.max()), "quantlib": float(ql_ee.max())},
-            {"metric": "Peak PFE 95% (USD)", "fintoolsom": float(exp_ft.pfe(0.95).max()), "quantlib": float(ql_pfe95.max())},
-            {"metric": "EPE (USD)", "fintoolsom": float(exp_ft.epe[-1]), "quantlib": float(np.trapezoid(ql_ee, grid_times) / grid_times[-1])},
-            {"metric": "Unilateral CVA (USD)", "fintoolsom": float(xva_ft.unilateral_cva), "quantlib": ql_ucva},
-            {"metric": "Unilateral DVA (USD)", "fintoolsom": float(xva_ft.unilateral_dva), "quantlib": ql_udva},
-            {"metric": "Bilateral CVA (USD)", "fintoolsom": float(xva_ft.cva), "quantlib": ql_bcva_c},
-            {"metric": "Bilateral DVA (USD)", "fintoolsom": float(xva_ft.dva), "quantlib": ql_bcva_d},
+            {
+                "metric": "Peak EE (USD)",
+                "fintoolsom": float(exp_ft.ee.max()),
+                "quantlib": float(ql_ee.max()),
+            },
+            {
+                "metric": "Peak PFE 95% (USD)",
+                "fintoolsom": float(exp_ft.pfe(0.95).max()),
+                "quantlib": float(ql_pfe95.max()),
+            },
+            {
+                "metric": "EPE (USD)",
+                "fintoolsom": float(exp_ft.epe[-1]),
+                "quantlib": float(np.trapezoid(ql_ee, grid_times) / grid_times[-1]),
+            },
+            {
+                "metric": "Unilateral CVA (USD)",
+                "fintoolsom": float(xva_ft.unilateral_cva),
+                "quantlib": ql_ucva,
+            },
+            {
+                "metric": "Unilateral DVA (USD)",
+                "fintoolsom": float(xva_ft.unilateral_dva),
+                "quantlib": ql_udva,
+            },
+            {
+                "metric": "Bilateral CVA (USD)",
+                "fintoolsom": float(xva_ft.cva),
+                "quantlib": ql_bcva_c,
+            },
+            {
+                "metric": "Bilateral DVA (USD)",
+                "fintoolsom": float(xva_ft.dva),
+                "quantlib": ql_bcva_d,
+            },
         ]
     )
     xva_df["diff_usd"] = xva_df["fintoolsom"] - xva_df["quantlib"]
@@ -1498,8 +1643,17 @@ def compare_swap_exposure_and_xva(
         from funding_helpers import compare_fva
 
         result["fva"] = compare_fva(
-            val, sim, fva_cases, ql_mtm, ql_df, ql_hw, ql_r,
-            cpty_surv, own_surv, borrowing_spread, lending_spread,
+            val,
+            sim,
+            fva_cases,
+            ql_mtm,
+            ql_df,
+            ql_hw,
+            ql_r,
+            cpty_surv,
+            own_surv,
+            borrowing_spread,
+            lending_spread,
         )
     return result
 

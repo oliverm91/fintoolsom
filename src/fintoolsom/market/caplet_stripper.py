@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
@@ -223,7 +222,9 @@ def strip_caplet_vols(
                     else q.vol
                 )
             else:
-                solved_vol = float(brentq(residual, min_vol, hi, xtol=1e-10, maxiter=100))
+                solved_vol = float(
+                    brentq(residual, min_vol, hi, xtol=1e-10, maxiter=100)
+                )
 
             # Positive forward variance check on the bucket end expiry.
             last_fwd, last_exp = _caplet_forward_and_expiry(new_caplets[-1], market)

@@ -11,13 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-import sys
 import warnings
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from comparison_paths import REPO_ROOT
 
 from fintoolsom.curve_builder import RedundantQuoteWarning, build_curves
 from fintoolsom.market import (

@@ -99,13 +99,7 @@ def vol_segments(
     if t1 == t0:
         return []
     knots = sorted(
-        {
-            k
-            for v in vols
-            if isinstance(v, PiecewiseVol)
-            for k in v.times
-            if t0 < k < t1
-        }
+        {k for v in vols if isinstance(v, PiecewiseVol) for k in v.times if t0 < k < t1}
     )
     points = [t0, *knots, t1]
     out: list[tuple[float, float, np.ndarray]] = []
@@ -167,10 +161,14 @@ def _xi_kernel(a: float, b: float, dt: float) -> float:
     a, b, dt = float(a), float(b), float(dt)
     if b != 0.0:
         if abs((a + b) * dt) < 1e-3:
-            return dt * dt * (
-                0.5
-                - (2.0 * a + b) * dt / 6.0
-                + (3.0 * a * a + 3.0 * a * b + b * b) * dt * dt / 24.0
+            return (
+                dt
+                * dt
+                * (
+                    0.5
+                    - (2.0 * a + b) * dt / 6.0
+                    + (3.0 * a * a + 3.0 * a * b + b * b) * dt * dt / 24.0
+                )
             )
         return float((B(a, dt) - B(a + b, dt)) / b)
     if a != 0.0:
@@ -283,7 +281,11 @@ def integral_covariance_interval(
 def integral_variance(speeds, covariance, t):
     n = len(speeds)
     if n == 0:
-        return 0.0 if isinstance(t, (int, float, np.floating)) else np.zeros_like(np.asarray(t, float))
+        return (
+            0.0
+            if isinstance(t, (int, float, np.floating))
+            else np.zeros_like(np.asarray(t, float))
+        )
     if n == 1:
         a0 = float(speeds[0])
         return covariance[0, 0] * integral_covariance(a0, a0, t)
@@ -362,7 +364,9 @@ def integral_variance_interval_vec(
     if len(segs) == 1:
         _, _, sig = segs[0]
         return np.asarray(
-            integral_variance(speeds, corr * np.outer(sig, sig), np.maximum(t1_arr - t0, 0.0)),
+            integral_variance(
+                speeds, corr * np.outer(sig, sig), np.maximum(t1_arr - t0, 0.0)
+            ),
             dtype=float,
         )
     for u0, u1, sig in segs:
@@ -442,8 +446,10 @@ def joint_covariance_interval(
         xx += cov * np.exp(-s_sum * sk) * B(s_sum, dt)
         for i, a in enumerate(speeds):
             for j, b in enumerate(speeds):
-                xi[i, j] += cov[i, j] * e_s[i] * (
-                    b_s[j] * b_dt[i] + e_s[j] * _xi_kernel(a, b, dt)
+                xi[i, j] += (
+                    cov[i, j]
+                    * e_s[i]
+                    * (b_s[j] * b_dt[i] + e_s[j] * _xi_kernel(a, b, dt))
                 )
                 ii[i, j] += cov[i, j] * (
                     b_s[i] * b_s[j] * dt
@@ -541,9 +547,9 @@ class GBM:
         mean = np.asarray(x) * np.exp(self.mu * dt)
         if isinstance(self.sigma, PiecewiseVol):
             dt_arr = np.asarray(dt, float)
-            var = np.vectorize(lambda d: self.sigma.integrated_variance(t0, t0 + float(d)))(
-                dt_arr
-            )
+            var = np.vectorize(
+                lambda d: self.sigma.integrated_variance(t0, t0 + float(d))
+            )(dt_arr)
             if dt_arr.ndim == 0:
                 var = float(var)
         else:

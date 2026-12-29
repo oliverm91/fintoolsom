@@ -742,8 +742,12 @@ class Swaption:
         prices = means[None, :] * np.exp(
             -nodes[:, None] * beta[None, :] - 0.5 * (beta[None, :] ** 2)
         )
-        g_lo = (prices * np.exp(12.0 * alpha[None, :] - half_a2[None, :])).sum(axis=1) - 1.0
-        g_hi = (prices * np.exp(-12.0 * alpha[None, :] - half_a2[None, :])).sum(axis=1) - 1.0
+        g_lo = (prices * np.exp(12.0 * alpha[None, :] - half_a2[None, :])).sum(
+            axis=1
+        ) - 1.0
+        g_hi = (prices * np.exp(-12.0 * alpha[None, :] - half_a2[None, :])).sum(
+            axis=1
+        ) - 1.0
 
         values = np.zeros(len(nodes), dtype=float)
         always_in = g_lo <= 0.0
@@ -770,7 +774,9 @@ class Swaption:
                 pos_s = (s_val > 0.0) & (d_val > 1e-30)
                 step = np.where(
                     pos_s,
-                    s_val * np.log(np.maximum(s_val, 1e-300)) / np.where(pos_s, d_val, 1.0),
+                    s_val
+                    * np.log(np.maximum(s_val, 1e-300))
+                    / np.where(pos_s, d_val, 1.0),
                     0.0,
                 )
                 x_new = x + step
@@ -790,7 +796,5 @@ class Swaption:
                         -12.0,
                         12.0,
                     )
-            values[active] = ndtr(-x) - (
-                p_act * ndtr(-x[:, None] - a_row)
-            ).sum(axis=1)
+            values[active] = ndtr(-x) - (p_act * ndtr(-x[:, None] - a_row)).sum(axis=1)
         return float(weights @ values)

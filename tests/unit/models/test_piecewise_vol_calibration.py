@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import numpy as np
-import pytest
 
 from fintoolsom.calibration import (
     CapFloor,
@@ -13,9 +12,7 @@ from fintoolsom.calibration import (
     HybridCalibrator,
     MarketCalibrator,
     Swaption,
-    fx_total_log_variance,
 )
-from fintoolsom.dates import Actual360, get_calendar
 from fintoolsom.market import (
     CapFloorVolSurface,
     Currency,
@@ -24,7 +21,6 @@ from fintoolsom.market import (
     FX_Rate,
     Market,
     OvernightRateIndex,
-    PaymentFrequency,
     SwaptionVolCube,
     SwaptionVolQuote,
 )
@@ -33,7 +29,6 @@ from fintoolsom.models import (
     GBM,
     HullWhite1F,
     PiecewiseVol,
-    RateVolType,
     SABRModel,
     Vasicek,
 )
@@ -43,11 +38,13 @@ from fintoolsom.models.processes import (
     integral_variance_interval,
     joint_covariance_interval,
 )
-from fintoolsom.rates import DAY_BASE, InterpolationMethod, Linear, PillarCurve, Rate
+from fintoolsom.rates import DAY_BASE, InterpolationMethod, PillarCurve
 from fintoolsom.simulation import MarketSimulator, ModelSet
 
 
-def _flat_curve(t0: date, rate: float, horizon: date = date(2042, 12, 24)) -> PillarCurve:
+def _flat_curve(
+    t0: date, rate: float, horizon: date = date(2042, 12, 24)
+) -> PillarCurve:
     mid = t0 + timedelta(days=365)
     d1 = (mid - t0).days
     d2 = (horizon - t0).days
@@ -98,18 +95,24 @@ def test_piecewise_interval_covariances_match_quadrature():
     e1, e2 = np.exp(-speeds[0] * (t1 - mid)), np.exp(-speeds[1] * (t1 - mid))
     b1, b2 = B(speeds[0], t1 - mid), B(speeds[1], t1 - mid)
 
-    q_xx = np.array([
-        [np.sum((s1 * e1) ** 2) * du, rho * np.sum(s1 * s2 * e1 * e2) * du],
-        [rho * np.sum(s1 * s2 * e1 * e2) * du, np.sum((s2 * e2) ** 2) * du],
-    ])
-    q_xi = np.array([
-        [np.sum(s1**2 * e1 * b1) * du, rho * np.sum(s1 * s2 * e1 * b2) * du],
-        [rho * np.sum(s1 * s2 * e2 * b1) * du, np.sum(s2**2 * e2 * b2) * du],
-    ])
-    q_ii = np.array([
-        [np.sum((s1 * b1) ** 2) * du, rho * np.sum(s1 * s2 * b1 * b2) * du],
-        [rho * np.sum(s1 * s2 * b1 * b2) * du, np.sum((s2 * b2) ** 2) * du],
-    ])
+    q_xx = np.array(
+        [
+            [np.sum((s1 * e1) ** 2) * du, rho * np.sum(s1 * s2 * e1 * e2) * du],
+            [rho * np.sum(s1 * s2 * e1 * e2) * du, np.sum((s2 * e2) ** 2) * du],
+        ]
+    )
+    q_xi = np.array(
+        [
+            [np.sum(s1**2 * e1 * b1) * du, rho * np.sum(s1 * s2 * e1 * b2) * du],
+            [rho * np.sum(s1 * s2 * e2 * b1) * du, np.sum(s2**2 * e2 * b2) * du],
+        ]
+    )
+    q_ii = np.array(
+        [
+            [np.sum((s1 * b1) ** 2) * du, rho * np.sum(s1 * s2 * b1 * b2) * du],
+            [rho * np.sum(s1 * s2 * b1 * b2) * du, np.sum((s2 * b2) ** 2) * du],
+        ]
+    )
     expected = np.block([[q_xx, q_xi], [q_xi.T, q_ii]])
 
     assert np.allclose(fc, q_xx, rtol=1e-4, atol=1e-10)
@@ -126,7 +129,9 @@ def test_bootstrap_piecewise_sigma_and_mc_repricing():
     quotes = []
     specs = [(1.0, 4.0, 95.0), (2.0, 3.0, 105.0), (3.0, 2.0, 88.0), (4.0, 1.0, 82.0)]
     for exp, ten, bps in specs:
-        quotes.append(SwaptionVolQuote.from_bps(t0, sofr, exp, ten, bps, collateral_index=sofr))
+        quotes.append(
+            SwaptionVolQuote.from_bps(t0, sofr, exp, ten, bps, collateral_index=sofr)
+        )
     mkt.set_swaption_vol_cube(sofr, SwaptionVolCube.from_quotes(quotes, mkt))
 
     targets = [
@@ -135,7 +140,9 @@ def test_bootstrap_piecewise_sigma_and_mc_repricing():
     ]
 
     cal = MarketCalibrator()
-    res = cal.bootstrap_piecewise_sigma(HullWhite1F(a=0.10, sigma=0.009), curve, targets)
+    res = cal.bootstrap_piecewise_sigma(
+        HullWhite1F(a=0.10, sigma=0.009), curve, targets
+    )
     assert isinstance(res.model.sigma, PiecewiseVol)
     assert np.max(np.abs(res.diagnostics["normal_vol_errors_bps"])) < 1e-4
     assert np.max(np.abs(res.diagnostics["pv_errors"])) < 1e-10
@@ -159,7 +166,9 @@ def test_bootstrap_piecewise_sigma_and_mc_repricing():
     sw2 = targets[1]
     ends = np.array(sw2.times[1:], float)
     states = sim.states[d2]
-    bonds = res.model.bond_price(t2, ends[:, None], states[None, :, :]).T  # (n_paths, n_ends)
+    bonds = res.model.bond_price(
+        t2, ends[:, None], states[None, :, :]
+    ).T  # (n_paths, n_ends)
     acc = np.array(sw2.accruals, float)
     cash = sw2.strike * acc
     cash[-1] += 1.0
@@ -186,7 +195,9 @@ def test_piecewise_global_smoothness_and_custom_bounds():
             times = tuple(exp + 0.5 * k for k in range(int(2 * ten) + 1))
             base = Swaption(times=times, strike=0.042, price=0.0)
             pv = base.value(true_hw)
-            grid_targets.append(Swaption(times=times, strike=0.042, price=pv, weight=100.0))
+            grid_targets.append(
+                Swaption(times=times, strike=0.042, price=pv, weight=100.0)
+            )
 
     cal = MarketCalibrator()
     res = cal.calibrate_piecewise(
@@ -228,14 +239,18 @@ def test_piecewise_global_smoothness_and_custom_bounds():
 def test_rate_adjusted_fx_calibration_and_mc_repricing():
     mkt, icp, sofr = _make_rates_market()
     t0 = mkt.t
-    dom = HullWhite1F(a=0.15, sigma=PiecewiseVol((1.0, 3.0), (0.012, 0.015)), curve=mkt.curves[icp])
+    dom = HullWhite1F(
+        a=0.15, sigma=PiecewiseVol((1.0, 3.0), (0.012, 0.015)), curve=mkt.curves[icp]
+    )
     fgn = HullWhite1F(a=0.10, sigma=0.009, curve=mkt.curves[Currency.USD])
     # Correlation order: [dom_0, fgn_0, fx]
-    corr = np.array([
-        [1.0, 0.35, -0.25],
-        [0.35, 1.0, 0.15],
-        [-0.25, 0.15, 1.0],
-    ])
+    corr = np.array(
+        [
+            [1.0, 0.35, -0.25],
+            [0.35, 1.0, 0.15],
+            [-0.25, 0.15, 1.0],
+        ]
+    )
     pair = CurrencyPair(Currency.USD, Currency.CLP)
 
     # Target FX implied vols: 1Y = 12%, 2Y = 13.5%
@@ -279,7 +294,9 @@ def test_rate_adjusted_fx_calibration_and_mc_repricing():
 def test_hybrid_calibrator_propagates_tenors_and_bounds():
     t0 = date(2026, 12, 24)
     curves = {
-        t0 - timedelta(days=k): _flat_curve(t0 - timedelta(days=k), 0.04 + 0.0001 * (k % 5))
+        t0 - timedelta(days=k): _flat_curve(
+            t0 - timedelta(days=k), 0.04 + 0.0001 * (k % 5)
+        )
         for k in range(20)
     }
     ch = CurveHistory(curves)
@@ -399,4 +416,3 @@ def test_caplet_from_market_bootstrap():
         HullWhite1F(a=0.10, sigma=0.009), curve, caplets
     )
     assert np.max(np.abs(res.diagnostics["pv_errors"])) < 1e-10
-

@@ -26,14 +26,20 @@ def test_bachelier_parity_greeks_and_implied_vol():
     px, delta, gamma, vega, theta = bachelier_greeks(f, k, t, sig, is_call=True)
     assert np.isclose(px, call)
     eps = 1e-6
-    fd_delta = (bachelier_price(f + eps, k, t, sig) - bachelier_price(f - eps, k, t, sig)) / (2 * eps)
+    fd_delta = (
+        bachelier_price(f + eps, k, t, sig) - bachelier_price(f - eps, k, t, sig)
+    ) / (2 * eps)
     fd_gamma = (
         bachelier_price(f + eps, k, t, sig)
         - 2 * call
         + bachelier_price(f - eps, k, t, sig)
     ) / (eps**2)
-    fd_vega = (bachelier_price(f, k, t, sig + eps) - bachelier_price(f, k, t, sig - eps)) / (2 * eps)
-    fd_theta = -(bachelier_price(f, k, t + eps, sig) - bachelier_price(f, k, t - eps, sig)) / (2 * eps)
+    fd_vega = (
+        bachelier_price(f, k, t, sig + eps) - bachelier_price(f, k, t, sig - eps)
+    ) / (2 * eps)
+    fd_theta = -(
+        bachelier_price(f, k, t + eps, sig) - bachelier_price(f, k, t - eps, sig)
+    ) / (2 * eps)
     assert np.isclose(delta, fd_delta, rtol=1e-5)
     assert np.isclose(gamma, fd_gamma, rtol=1e-4)
     assert np.isclose(vega, fd_vega, rtol=1e-5)
@@ -51,7 +57,9 @@ def test_shifted_black_parity_greeks_and_implied_vol():
     put = shifted_black_price(f, k, t, sig, is_call=False, shift=shift)
     assert np.isclose(call - put, f - k, atol=1e-12)
 
-    px, delta, gamma, vega, theta = shifted_black_greeks(f, k, t, sig, is_call=True, shift=shift)
+    px, delta, gamma, vega, theta = shifted_black_greeks(
+        f, k, t, sig, is_call=True, shift=shift
+    )
     assert np.isclose(px, call)
     eps = 1e-6
     fd_delta = (
@@ -75,15 +83,24 @@ def test_shifted_black_parity_greeks_and_implied_vol():
     assert np.isclose(iv, sig, atol=1e-10)
 
 
-@pytest.mark.parametrize("vol_type,beta,shift", [
-    (RateVolType.NORMAL, 0.0, 0.0),
-    (RateVolType.NORMAL, 0.5, 0.02),
-    (RateVolType.SHIFTED_BLACK, 0.5, 0.02),
-    (RateVolType.SHIFTED_BLACK, 1.0, 0.01),
-])
+@pytest.mark.parametrize(
+    "vol_type,beta,shift",
+    [
+        (RateVolType.NORMAL, 0.0, 0.0),
+        (RateVolType.NORMAL, 0.5, 0.02),
+        (RateVolType.SHIFTED_BLACK, 0.5, 0.02),
+        (RateVolType.SHIFTED_BLACK, 1.0, 0.01),
+    ],
+)
 def test_sabr_calibration_atm_anchoring_and_arbitrage_free(vol_type, beta, shift):
     f, t = 0.042, 3.0
-    true = SABRModel(alpha=0.009 if beta == 0.0 else 0.045, beta=beta, rho=-0.28, nu=0.35, shift=shift)
+    true = SABRModel(
+        alpha=0.009 if beta == 0.0 else 0.045,
+        beta=beta,
+        rho=-0.28,
+        nu=0.35,
+        shift=shift,
+    )
     strikes = np.array([f - 0.015, f - 0.0075, f, f + 0.0075, f + 0.015])
     mkt_vols = np.array([true.implied_vol(f, k, t, vol_type) for k in strikes])
 

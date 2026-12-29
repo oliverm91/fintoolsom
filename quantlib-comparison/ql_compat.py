@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any, Iterable, Sequence
-import sys
 
 import numpy as np
 import pandas as pd
 import QuantLib as ql
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from comparison_paths import REPO_ROOT as REPO_ROOT
 
 from fintoolsom.dates import (
     Actual360,
@@ -71,7 +67,9 @@ def to_ql_calendar(code: str | None) -> ql.Calendar:
     raise ValueError(f"Unsupported calendar code: {code!r}")
 
 
-def to_ql_day_counter(tf: TimeFraction, *, termination_date: date | None = None) -> ql.DayCounter:
+def to_ql_day_counter(
+    tf: TimeFraction, *, termination_date: date | None = None
+) -> ql.DayCounter:
     """Map a fintoolsom TimeFraction to the corresponding QuantLib DayCounter."""
     if isinstance(tf, Actual360):
         return ql.Actual360()

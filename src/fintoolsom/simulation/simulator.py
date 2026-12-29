@@ -590,8 +590,8 @@ class MarketSimulator:
             if isinstance(m, GaussianModel) and m.shifted:
                 log_dfs = np.log(m.get_df(grid_times))
                 var0 = np.asarray(m.variance(grid_times), dtype=float)
-                precomputed_shifts[k] = (
-                    (log_dfs[:-1] - log_dfs[1:]) + 0.5 * (var0[1:] - var0[:-1])
+                precomputed_shifts[k] = (log_dfs[:-1] - log_dfs[1:]) + 0.5 * (
+                    var0[1:] - var0[:-1]
                 )
         previous = market.t
         roots = {}
