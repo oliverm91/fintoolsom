@@ -1,10 +1,52 @@
 """Holdings and bond discount conventions, separate from contract definitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 import numpy as np
 from ..market import Currency, CurveKey, Index
 from ..fixedIncome import Bond
 from ..credit import SurvivalCurve
+
+
+class ClearingStatus(StrEnum):
+    """Clearing lifecycle state of a portfolio position."""
+
+    BILATERAL = "BILATERAL"
+    CLEARED = "CLEARED"
+    PENDING_NOVATION = "PENDING_NOVATION"
+
+
+def _normalize_id(value, attr_name: str) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value.strip():
+            raise ValueError(f"Expected non-empty {attr_name}")
+        return value
+    if hasattr(value, attr_name):
+        return _normalize_id(getattr(value, attr_name), attr_name)
+    raise TypeError(
+        f"Expected str or object with .{attr_name}, got {type(value).__name__}"
+    )
+
+
+def _validate_clearing_fields(obj) -> None:
+    cp = _normalize_id(obj.counterparty, "counterparty_id")
+    ccp = _normalize_id(obj.ccp, "ccp_id")
+    acct = _normalize_id(obj.clearing_account, "account_id")
+    status = obj.clearing_status
+    if status is None:
+        status = ClearingStatus.CLEARED if ccp is not None else ClearingStatus.BILATERAL
+    else:
+        status = ClearingStatus(status)
+    if status is ClearingStatus.CLEARED and ccp is None:
+        raise ValueError("CLEARED position requires a ccp identifier")
+    if acct is not None and ccp is None:
+        raise ValueError("clearing_account requires a ccp identifier")
+    object.__setattr__(obj, "counterparty", cp)
+    object.__setattr__(obj, "ccp", ccp)
+    object.__setattr__(obj, "clearing_account", acct)
+    object.__setattr__(obj, "clearing_status", status)
 
 
 @dataclass(frozen=True)
@@ -12,10 +54,19 @@ class Position:
     instrument: object
     quantity: float = 1.0
     trade_id: str | None = None
+    counterparty: str | None = field(default=None, kw_only=True)
+    ccp: str | None = field(default=None, kw_only=True)
+    clearing_account: str | None = field(default=None, kw_only=True)
+    clearing_status: ClearingStatus | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if not np.isfinite(self.quantity):
             raise ValueError("Nonfinite quantity")
+        _validate_clearing_fields(self)
+
+    @property
+    def is_cleared(self) -> bool:
+        return self.ccp is not None and self.clearing_status is ClearingStatus.CLEARED
 
 
 @dataclass(frozen=True)
@@ -32,6 +83,10 @@ class BondPosition:
     quantity: float = 1.0
     trade_id: str | None = None
     survival: SurvivalCurve | None = None
+    counterparty: str | None = field(default=None, kw_only=True)
+    ccp: str | None = field(default=None, kw_only=True)
+    clearing_account: str | None = field(default=None, kw_only=True)
+    clearing_status: ClearingStatus | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if (
@@ -49,6 +104,11 @@ class BondPosition:
             self.survival.measure != "Q" or key is not None or self.z_spread_bps
         ):
             raise ValueError("Use Q survival with risk-free discounting only")
+        _validate_clearing_fields(self)
+
+    @property
+    def is_cleared(self) -> bool:
+        return self.ccp is not None and self.clearing_status is ClearingStatus.CLEARED
 
     @property
     def currency(self):
@@ -152,3 +212,50 @@ class Portfolio:
         from .valuation import valuate_scenarios
 
         return valuate_scenarios(self, simulation, currency, **kwargs)
+
+    def by_executing_counterparty(self) -> dict[str | None, tuple[str, ...]]:
+        """Group trade IDs by their commercial/executing counterparty (including cleared trades)."""
+        grouped: dict[str | None, list[str]] = {}
+        for tid, pos in zip(self.ids, self.positions):
+            grouped.setdefault(pos.counterparty, []).append(tid)
+        return {k: tuple(v) for k, v in grouped.items()}
+
+    def by_risk_bearer(self) -> dict[tuple[str, ...], tuple[str, ...]]:
+        """Group trade IDs by post-novation legal risk bearer.
+
+        Cleared trades map to ``("CCP", ccp_id)`` or ``("CCP", ccp_id, account_id)``.
+        Bilateral and pending-novation trades map to ``("COUNTERPARTY", counterparty_id)``
+        (or ``("UNASSIGNED",)`` when neither is set).
+        """
+        grouped: dict[tuple[str, ...], list[str]] = {}
+        for tid, pos in zip(self.ids, self.positions):
+            if pos.is_cleared:
+                key = (
+                    ("CCP", pos.ccp, pos.clearing_account)
+                    if pos.clearing_account is not None
+                    else ("CCP", pos.ccp)
+                )
+            elif pos.counterparty is not None:
+                key = ("COUNTERPARTY", pos.counterparty)
+            else:
+                key = ("UNASSIGNED",)
+            grouped.setdefault(key, []).append(tid)
+        return {k: tuple(v) for k, v in grouped.items()}
+
+    def cleared_ids(self, ccp: str | None = None) -> tuple[str, ...]:
+        """Return trade IDs that are currently cleared (optionally filtered to one CCP)."""
+        target = _normalize_id(ccp, "ccp_id")
+        return tuple(
+            tid
+            for tid, pos in zip(self.ids, self.positions)
+            if pos.is_cleared and (target is None or pos.ccp == target)
+        )
+
+    def bilateral_ids(self, counterparty: str | None = None) -> tuple[str, ...]:
+        """Return non-cleared trade IDs (optionally filtered to one counterparty)."""
+        target = _normalize_id(counterparty, "counterparty_id")
+        return tuple(
+            tid
+            for tid, pos in zip(self.ids, self.positions)
+            if not pos.is_cleared and (target is None or pos.counterparty == target)
+        )

@@ -8,6 +8,9 @@ Portfolio valuation
 Positions and portfolio
 -----------------------
 
+.. autoclass:: ClearingStatus
+   :members:
+
 .. autoclass:: Position
    :members:
 

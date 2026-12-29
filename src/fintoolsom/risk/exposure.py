@@ -36,6 +36,7 @@ class Counterparty:
     netting_sets: tuple[NettingSet, ...] = ()
     survival_curve: SurvivalCurve | DefaultScenarios | None = None
     rating: CreditRating | None = None
+    default_csa: CSA | None = None
 
     def __post_init__(self):
         keys = [k for group in self.netting_sets for k in group.trade_ids]
@@ -162,8 +163,16 @@ def _single_margin(csa, valuation, net, simulation):
 class ExposureCalculator:
     @staticmethod
     def calculate(valuation, sets=None, *, simulation=None):
+        from .ccp import CCP, ClearingAccount
+
         if isinstance(sets, Counterparty):
             sets = sets.netting_sets
+        elif isinstance(sets, ClearingAccount):
+            sets = (sets.as_netting_set(),)
+        elif isinstance(sets, CCP):
+            sets = tuple(
+                acct.as_netting_set() for acct in sets.accounts if acct.trade_ids
+            )
         if isinstance(sets, NettingSet):
             sets = (sets,)
         if sets is None:

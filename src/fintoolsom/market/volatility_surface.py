@@ -922,3 +922,93 @@ class VolatilitySurface:
     ) -> float | np.ndarray:
         """Vol at log-moneyness ``ln(K/F)`` and `days` from the surface date."""
         return self._interpolation_model.interpolate_surface(log_moneyness, days)
+
+    @classmethod
+    def _from_foreign_log_dfs(
+        cls,
+        days: ArrayLike,
+        deltas: Sequence,
+        vols: ArrayLike,
+        foreign_log_dfs: np.ndarray,
+        interpolation_method: VolatilitySurfaceInterpolationMethod,
+        interpolation_kwargs: dict,
+        roll_origin=None,
+    ) -> "VolatilitySurface":
+        obj = cls.__new__(cls)
+        obj.days, obj.deltas, obj.vols = _validated_grid(days, deltas, vols)
+        foreign_dfs = np.exp(np.asarray(foreign_log_dfs, dtype=float))
+        obj.log_moneyness = _log_moneyness_from_delta(
+            obj.deltas,
+            obj.vols,
+            obj.days / DAYS_IN_YEAR,
+            foreign_dfs,
+            obj.days,
+        )
+        obj.interpolation_method = interpolation_method
+        obj._interpolation_kwargs = dict(interpolation_kwargs)
+        obj._roll_origin = roll_origin
+        grid = (
+            obj.days,
+            obj.deltas,
+            obj.vols,
+            obj.log_moneyness,
+            np.asarray(foreign_log_dfs, dtype=float),
+        )
+        if interpolation_method == VolatilitySurfaceInterpolationMethod.eSSVI:
+            obj._interpolation_model = eSSVI(*grid, **obj._interpolation_kwargs)
+        elif interpolation_method in _MODELS:
+            obj._interpolation_model = _MODELS[interpolation_method](*grid)
+        else:
+            raise NotImplementedError(
+                f"Interpolation method: {interpolation_method} not implemented."
+            )
+        return obj
+
+    def parallel_bump(self, dv: float) -> "VolatilitySurface":
+        """Return an independent surface with every quoted volatility shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        bumped = self.vols + float(dv)
+        if np.any(bumped <= 0):
+            raise ValueError("Bumped volatility must remain strictly positive.")
+        return self._from_foreign_log_dfs(
+            self.days,
+            self.deltas,
+            bumped,
+            self._interpolation_model.foreign_log_dfs,
+            self.interpolation_method,
+            self._interpolation_kwargs,
+            self._roll_origin,
+        )
+
+    def bump_tenor(self, tenor_days: int, dv: float) -> "VolatilitySurface":
+        """Return an independent surface with the row at `tenor_days` shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        matches = np.where(self.days == int(tenor_days))[0]
+        if len(matches) == 0:
+            raise KeyError(f"Tenor {tenor_days} days not found in volatility surface.")
+        bumped = self.vols.copy()
+        bumped[int(matches[0]), :] += float(dv)
+        if np.any(bumped <= 0):
+            raise ValueError("Bumped volatility must remain strictly positive.")
+        return self._from_foreign_log_dfs(
+            self.days,
+            self.deltas,
+            bumped,
+            self._interpolation_model.foreign_log_dfs,
+            self.interpolation_method,
+            self._interpolation_kwargs,
+            self._roll_origin,
+        )
+
+    def with_foreign_curve(self, foreign_curve: Curve) -> "VolatilitySurface":
+        """Rebuild the delta-to-strike mapping using a new `foreign_curve`."""
+        return type(self)(
+            self.days,
+            self.deltas,
+            self.vols,
+            foreign_curve,
+            self.interpolation_method,
+            **self._interpolation_kwargs,
+        )

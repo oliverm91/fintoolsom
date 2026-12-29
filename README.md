@@ -29,12 +29,16 @@ financial methodology, a bilingual glossary and a searchable Python API.
 - [xVA notebook](dev_data/xva_portfolio.ipynb): calibrates the models, prices
   500 derivatives and computes CVA, DVA, FVA, MVA and KVA across ten clients,
   including a standalone vs. netting-set swap comparison.
-- [QuantLib comparison suite](quantlib-comparison/README.md): benchmarks
-  `fintoolsom` against QuantLib from day counts and international bonds up to
-  curves, derivatives, Nelson-Siegel-Svensson, stochastic models and Monte Carlo
-  exposure/XVA scenarios. [Notebook 06](quantlib-comparison/06_montecarlo_valuation_scenarios.ipynb)
+- [QuantLib & ORE comparison suite](quantlib-comparison/README.md): benchmarks
+  `fintoolsom` against QuantLib and Open Source Risk Engine (ORE) from day counts
+  and international bonds up to curves, derivatives, Nelson-Siegel-Svensson,
+  stochastic models, Monte Carlo exposure/xVA scenarios and portfolio risk.
+  [Notebook 06](quantlib-comparison/06_montecarlo_valuation_scenarios.ipynb)
   checks bond forwards and prices, then compares funding costs and benefits
   across 12 CSA scenarios using an independent calculation on QuantLib paths.
+  [Notebook 07](quantlib-comparison/07_risk_sensitivities_ccp_ore.ipynb)
+  benchmarks parallel/key-rate DV01, FX delta, CS01, vega, `Repo`/`Pacto`
+  financing and native CCP multilateral netting against ORE 1.8.
 
 ## Packages
 
@@ -45,10 +49,10 @@ financial methodology, a bilingual glossary and a searchable Python API.
 | [`market`](src/fintoolsom/market/README.md) | Currencies, FX, indexes and fixings, the UF, quotes, FX and rate volatility surfaces, `Market`, point-in-time histories and deterministic carry |
 | [`curve_builder`](src/fintoolsom/curve_builder/README.md) | `build_curves`: bootstraps every index and discount curve from quotes |
 | [`derivatives`](src/fintoolsom/derivatives/README.md) | FX forwards and NDFs, swaps (IRS, OIS, basis, cross-currency, UF), FX options, rate options (caps/floors, collars, swaptions); `Calculator` |
-| [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
+| [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, secured financing (`Repo`, `Pacto`), `get_irr` |
 | [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX, inflation and SABR |
 | [`calibration`, `risk_factors`, `simulation`](src/fintoolsom/calibration/README.md) | Historical, market and hybrid fits, derived curves and joint market scenarios |
-| [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Scenario valuation, bond spreads and defaults, netting, collateral, [CVA, DVA, FVA, CollVA, MVA and KVA](src/fintoolsom/portfolio/README.md#funding-margin-and-capital), VaR, ES and stress scenarios |
+| [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Trade lineage, scenario valuation, bond spreads and defaults, netting, collateral, native `CCP` clearing, [CVA, DVA, FVA, CollVA, MVA, DFVA and KVA](src/fintoolsom/portfolio/README.md#funding-margin-and-capital), portfolio sensitivities (DV01, KRD, FX delta, CS01, JTD, vega), VaR/ES attribution and stress scenarios |
 
 ## Quick start
 

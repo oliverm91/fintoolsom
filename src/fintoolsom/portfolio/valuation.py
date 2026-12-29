@@ -828,10 +828,35 @@ class _Slice:
             return self.fx_option(t)
         if isinstance(t, Swaption):
             return self.swaption(t)
+        from ..fixedIncome.Repo import _SecuredFinancing
+
+        if isinstance(t, _SecuredFinancing):
+            return self.secured_financing(t)
         value = np.array(
             [Calculator.valuate(t, m, self.currency) for m in self.markets()]
         )
         return value, 0.0
+
+    def secured_financing(self, t):
+        """Pathwise mark and settlement flow for a Repo or Pacto cash leg."""
+        conv = self.convert(t.currency)
+        if not t.is_open and t.end_date is not None:
+            if self.day > t.end_date:
+                return 0.0, 0.0
+            if self.day == t.end_date:
+                payoff = t.sign * t.computed_repurchase_price * conv
+                return 0.0, payoff
+        if self.day == t.start_date:
+            # Opening cash outflow (ASSET) or inflow (LIABILITY) plus opening MTM.
+            cash_flow = -t.sign * t.purchase_price * conv
+            mtm = t.sign * t.purchase_price * conv
+            return mtm, cash_flow
+        if self.day < t.start_date:
+            if not t.include_forward_start:
+                return 0.0, 0.0
+            return t.sign * t.purchase_price * conv, 0.0
+        mtm = t.cash_value(self.day) * conv
+        return mtm, 0.0
 
 
 @dataclass(frozen=True)
@@ -992,8 +1017,13 @@ def valuate_scenarios(
     compiled_entries = []
     for code, p, col in zip(portfolio.ids, portfolio.positions, cols):
         c_dates = [d for d in contract_dates(p) if d]
-        max_d = max(c_dates) if c_dates else dates[0]
         is_bond = isinstance(p, BondPosition)
+        is_open_repo = (
+            not is_bond
+            and getattr(p.instrument, "is_open", False)
+            and getattr(p.instrument, "end_date", None) is None
+        )
+        max_d = dates[-1] if is_open_repo else (max(c_dates) if c_dates else dates[0])
         cswap = (
             _compile_swap(p.instrument)
             if (not is_bond and isinstance(p.instrument, Swap))

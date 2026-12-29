@@ -67,6 +67,26 @@ Deposit
    :members:
    :undoc-members:
 
+Repo and Pacto
+--------------
+
+.. autoclass:: RepoSide
+   :members:
+
+.. autoclass:: CollateralItem
+   :members:
+
+.. autoclass:: Repo
+   :members:
+
+.. autoclass:: Pacto
+   :members:
+
+.. autoclass:: AgreementMarginSummary
+   :members:
+
+.. autofunction:: agreement_margin_summary
+
 get_irr
 -------
 

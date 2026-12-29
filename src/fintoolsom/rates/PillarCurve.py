@@ -268,6 +268,42 @@ class PillarCurve(DailyGridCurve):
             spot_rate=None if self.spot_rate is None else self.spot_rate.copy(),
         )
 
+    def bump_segment_bps(
+        self, segment: int, bps: float, *, include_spot: bool = False
+    ) -> Self:
+        """Return an independent curve with segment `segment` shifted by `bps` (continuous).
+
+        If `include_spot` is True and `segment == 0` with ``knot_dates[0] > curve_date``,
+        the spot rate up to the first knot is shifted by `bps` as well so that the sum
+        of all segment bumps equals a parallel zero shift.
+        """
+        n = len(self.forward_rates)
+        if not 0 <= segment < n:
+            raise IndexError(
+                f"Segment index {segment} out of range for curve with {n} segments."
+            )
+        shift = bps / 10_000
+        bumped = self.forward_rates.copy()
+        bumped[segment] += shift
+        spot = None if self.spot_rate is None else self.spot_rate.copy()
+        if (
+            include_spot
+            and segment == 0
+            and spot is not None
+            and self.knot_dates[0] > self.curve_date
+        ):
+            rc = spot.rate_convention
+            df = math.exp(self._log_df_effective - shift * float(self._knot_tau[0]))
+            spot = Rate.from_discount_factor(
+                rc.copy(), df, self.curve_date, self.knot_dates[0]
+            )
+        return replace(
+            self,
+            knot_dates=list(self.knot_dates),
+            forward_rates=bumped,
+            spot_rate=spot,
+        )
+
     def get_aged_curve(self, date: date) -> Self:
         """The curve from `date`: knots are `date` and the knots after it.
 

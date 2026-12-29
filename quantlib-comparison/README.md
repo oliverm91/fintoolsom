@@ -10,7 +10,7 @@ No modifica ningún archivo de `src/fintoolsom/`, `pyproject.toml` ni `uv.lock`.
 
 | Archivo | Propósito |
 |---|---|
-| [`requirements.txt`](requirements.txt) | Dependencias adicionales (`QuantLib`, `pandas`, `matplotlib`, `nbformat`, `nbclient`) |
+| [`requirements.txt`](requirements.txt) | Dependencias adicionales (`QuantLib`, `open-source-risk-engine`, `pandas`, `matplotlib`, `nbformat`, `nbclient`) |
 | [`ql_compat.py`](ql_compat.py) | Adaptadores de fechas, calendarios, conteos de días, capitalización y curvas `fintoolsom ↔ QuantLib` |
 | [`market_snapshot.py`](market_snapshot.py) | Cargador determinista del cierre sintético (`dev_data/data-fake.csv`, fecha `2026-12-24`) y cubos de volatilidad de `dev_data/` |
 | [`bond_helpers.py`](bond_helpers.py) | Constructores pareados de conteo de días, capitalización, devengo y bonos internacionales |
@@ -18,6 +18,7 @@ No modifica ningún archivo de `src/fintoolsom/`, `pyproject.toml` ni `uv.lock`.
 | [`derivative_helpers.py`](derivative_helpers.py) | Valorización pareada de forwards/NDFs, swaps OIS/XCCY, opciones FX, caps/floors, swaptions y SABR |
 | [`stochastic_helpers.py`](stochastic_helpers.py) | NS/NSS, modelos estocásticos analíticos (HW1F, G2++, Vasicek, CIR, Heston) y Monte Carlo / XVA |
 | [`funding_helpers.py`](funding_helpers.py) | Referencia independiente de llamadas de margen, garantías liquidadas e integración de FCA, FBA y FVA para el notebook 06 |
+| [`ore_helpers.py`](ore_helpers.py) | Adaptadores en memoria para ejecutar `ORE` (`NPV`, `SENSITIVITY`, `EXPOSURE`, `XVA`) en el notebook 07 |
 | [`run_notebooks.py`](run_notebooks.py) | Ejecutor CLI para re-ejecutar todos o algunos notebooks con `nbclient` |
 
 ## Notebooks y Resumen de Resultados
@@ -30,6 +31,7 @@ No modifica ningún archivo de `src/fintoolsom/`, `pyproject.toml` ni `uv.lock`.
 | 04 | [`04_nelson_siegel_svensson.ipynb`](04_nelson_siegel_svensson.ipynb) | Fórmula directa NS/NSS, ajuste a curvas cero reales (SOFR/ICP) y ajuste a 12 bonos cuponados (`duration_weighted=True/False`) | Fórmula `≤ 1e-11 bps`, ajuste curva cero NSS `0.007 bps`, ajuste 12 bonos `0.0000 bps` |
 | 05 | [`05_stochastic_models.ipynb`](05_stochastic_models.ipynb) | `HullWhite1F`, calibración a swaptions, `G2PlusPlus`, `Vasicek`, `CIR` y `HestonFX` | ZCB/caplets `≤ 2.3e-16`, swaptions HW/G2 `≤ 2.5e-5 bps`, Heston `≤ 7.4e-12` rel., calibración `Δa = 5e-5` |
 | 06 | [`06_montecarlo_valuation_scenarios.ipynb`](06_montecarlo_valuation_scenarios.ipynb) | Escenarios MC bajo $Q$ (HW1F, G2++, IR+FX correlacionado) y perfiles de exposición EE/EPE/PFE/NEE + CVA/DVA y FVA sobre swap SOFR 5Y, CollVA y CTD en un swap ICP 5Y | Martingalas `|z| < 1.6`, distribuciones y correlaciones equivalentes, EE/EPE/CVA dentro de ruido muestral MC (`~0.3%–2%`) |
+| 07 | [`07_risk_sensitivities_ccp_ore.ipynb`](07_risk_sensitivities_ccp_ore.ipynb) | Sensibilidades de portafolio (`DV01`, `Key-Rate DV01`, `FX Delta/Gamma`, `Vega`, `CS01`, `JTD`, `Quote DV01`), `Repo`/`Pacto` (solo FX), VaR/ES con atribución exacta y CCP nativo (`MVA`, `DFVA`, `QCCP KVA`, `clearing_impact`) vs **ORE 1.8** | Vega FX `0.00%`, FX Gamma `0.03%`, FX Delta `0.04%–0.06%`, DV01 `< 0.9%`, CVA/DVA y EE(t) consistentes con ORE; neteo multilateral en CCP exacto |
 
 La sección 5 del notebook 06 compara el cambio de valor de un swap ICP bajo cinco acuerdos de colateral en efectivo. QuantLib descuenta el swap con curvas construidas por separado. La diferencia de CollVA determinista fue inferior a CLP 0,01 en cada caso. La prueba estocástica contrasta el descuento simulado con la curva limpia de SOFR y muestra el efecto de los umbrales y la sustitución sobre el XVA. Los apartados 5.4 y 5.5 verifican el precio forward de un bono con cupón intermedio frente a `ql.BondForward` y comparan la sustitución total con la entrega de bonos o efectivo solo para incrementos. El apartado 5.6 reconstruye la curva USD en tres trayectorias de Monte Carlo y comprueba el precio sucio del bono con QuantLib a los 360 días.
 

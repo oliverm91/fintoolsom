@@ -7,15 +7,31 @@ import numpy as np
 from scipy.special import exprel
 
 from ..credit import DefaultScenarios, SurvivalCurve
-from ..portfolio import BondPosition, Portfolio, Position, ScenarioValuation
+from ..portfolio import (
+    BondPosition,
+    ClearingStatus,
+    Portfolio,
+    Position,
+    ScenarioValuation,
+)
 from ..rates import DAY_BASE
 from .capital import (
+    CCPCapitalContext,
+    CCPCapitalModel,
     CounterpartyCapitalContext,
     CounterpartyCapitalModel,
     InstrumentCapitalContext,
     InstrumentCapitalModel,
     PortfolioCapitalContext,
     PortfolioCapitalModel,
+)
+from .ccp import (
+    CCP,
+    ClearingAccount,
+    ClearingImpactResult,
+    InitialMarginContext,
+    InitialMarginModel,
+    resolve_clearing_topology,
 )
 from .exposure import Counterparty, ExposureCalculator, ExposureProfile, NettingSet
 from .funding import XVACosts, _time_weight, integrate_capital
@@ -37,6 +53,9 @@ class XVAResult:
     by_counterparty: dict[str, "XVAResult"] | None = None
     kva_steps_by_model: dict[str, np.ndarray] | None = None
     collva_steps: np.ndarray | None = None
+    dfva_steps: np.ndarray | None = None
+    by_ccp: dict[str, "XVAResult"] | None = None
+    by_clearing_account: dict[str, "XVAResult"] | None = None
 
     def __post_init__(self):
         for name in (
@@ -45,6 +64,7 @@ class XVAResult:
             "mva_steps",
             "kva_steps",
             "collva_steps",
+            "dfva_steps",
         ):
             if getattr(self, name) is None:
                 object.__setattr__(self, name, np.zeros_like(self.cva_steps))
@@ -84,6 +104,11 @@ class XVAResult:
         return float(self.kva_steps.sum())
 
     @property
+    def dfva(self):
+        """Default Fund Valuation Adjustment (positive funding cost)."""
+        return float(self.dfva_steps.sum())
+
+    @property
     def kva_by_model(self) -> dict[str, float]:
         if not self.kva_steps_by_model:
             return {}
@@ -93,8 +118,8 @@ class XVAResult:
 
     @property
     def total(self):
-        """Signed adjustment to clean value, with MVA and KVA quoted as costs."""
-        return self.bcva + self.fva + self.collva - self.mva - self.kva
+        """Signed adjustment to clean value, with MVA, KVA and DFVA quoted as costs."""
+        return self.bcva + self.fva + self.collva - self.mva - self.kva - self.dfva
 
     @property
     def total_steps(self):
@@ -105,6 +130,7 @@ class XVAResult:
             + self.collva_steps
             - self.mva_steps
             - self.kva_steps
+            - self.dfva_steps
         )
 
     @property
@@ -143,7 +169,14 @@ def _combine_model_steps(results, *, subtract=False):
     return combined
 
 
-def _combine(results, *, subtract=False, by_counterparty=None):
+def _combine(
+    results,
+    *,
+    subtract=False,
+    by_counterparty=None,
+    by_ccp=None,
+    by_clearing_account=None,
+):
     """Aggregate aligned results, or take a full-minus-remaining difference."""
 
     def combine(name):
@@ -170,6 +203,9 @@ def _combine(results, *, subtract=False, by_counterparty=None):
         by_counterparty,
         _combine_model_steps(results, subtract=subtract),
         combine("collva_steps"),
+        combine("dfva_steps"),
+        by_ccp,
+        by_clearing_account,
     )
 
 
@@ -323,7 +359,7 @@ def _select(book, sets, trade_id):
 
 
 def _credit_inputs(item, exposure, measures):
-    if isinstance(item, Counterparty):
+    if isinstance(item, (Counterparty, CCP)):
         item = item.survival_curve
     if item is None:
         return (
@@ -416,6 +452,8 @@ def _evaluate_capital_models(
     so,
     ho,
     simulation,
+    ccp=None,
+    clearing_account=None,
 ):
     n_steps = len(exposure.dates) - 1
     total_kva = np.zeros(n_steps, dtype=float)
@@ -492,6 +530,8 @@ def _evaluate_capital_models(
                     counterparty=cp_for_ctx,
                     netting_set=ns,
                     simulation=simulation,
+                    ccp=ccp,
+                    clearing_account=clearing_account,
                 )
                 amount = model.capital(ctx)
                 model_steps += integrate_capital(
@@ -507,11 +547,39 @@ def _evaluate_capital_models(
                     name=model.name,
                 )
         elif isinstance(model, CounterpartyCapitalModel):
+            if ccp is not None:
+                continue
             ctx = CounterpartyCapitalContext(
                 counterparty=cp_for_ctx,
                 exposure=exposure,
                 positions=positions,
                 netting_sets=active_sets,
+                valuation=valuation,
+                simulation=simulation,
+            )
+            amount = model.capital(ctx)
+            model_steps = integrate_capital(
+                amount,
+                cost_of_capital,
+                dates=exposure.dates,
+                discounts=exposure.discounts,
+                measure=exposure.measure,
+                currency=exposure.currency,
+                hazard=haz,
+                survival=surv,
+                simulation=simulation,
+                name=model.name,
+            )
+        elif isinstance(model, CCPCapitalModel):
+            if ccp is None:
+                continue
+            ns_single = active_sets[0] if active_sets else None
+            ctx = CCPCapitalContext(
+                ccp=ccp,
+                account=clearing_account,
+                exposure=exposure,
+                positions=positions,
+                netting_set=ns_single,
                 valuation=valuation,
                 simulation=simulation,
             )
@@ -536,13 +604,15 @@ def _evaluate_capital_models(
             ctx = PortfolioCapitalContext(
                 positions=positions,
                 counterparties=cps,
-                exposures={cp_key: exposure},
+                exposures={} if ccp is not None else {cp_key: exposure},
                 dates=exposure.dates,
                 discounts=exposure.discounts,
                 measure=exposure.measure,
                 currency=exposure.currency,
                 valuation=valuation,
                 simulation=simulation,
+                ccps=(ccp,) if ccp is not None else (),
+                ccp_exposures={ccp.ccp_id: exposure} if ccp is not None else {},
             )
             amount = model.capital(ctx)
             model_steps = integrate_capital(
@@ -576,6 +646,9 @@ def _calculate_from_exposure(
     sets=None,
     positions=None,
     allow_empty=False,
+    ccp=None,
+    clearing_account=None,
+    include_ccp_dva=False,
 ):
     if costs is not None and not isinstance(costs, XVACosts):
         raise TypeError("Supply XVACosts for the selected trades")
@@ -586,8 +659,10 @@ def _calculate_from_exposure(
         for ledger in exposure.collateral
         if ledger.collva_rate is not None
     ]
+    credit_source = ccp if ccp is not None else counterparty
     if (
         not allow_empty
+        and ccp is None
         and costs is None
         and not carry
         and (
@@ -599,7 +674,7 @@ def _calculate_from_exposure(
         raise ValueError("Supply an explicit default curve or running costs")
 
     measures = [exposure.measure]
-    sc, hc, lc = _credit_inputs(counterparty, exposure, measures)
+    sc, hc, lc = _credit_inputs(credit_source, exposure, measures)
     so, ho, lo = _credit_inputs(own, exposure, measures)
     if len(set(measures)) != 1 and not allow_mixed:
         raise ValueError("Mixed probability measures require allow_mixed=True")
@@ -622,7 +697,12 @@ def _calculate_from_exposure(
         collva = sum((weight * rate).mean(axis=1) for rate in carry)
     common = joint[:-1] * exprel(-h)
     c = (pos * hc * common).mean(axis=1)
-    d = (neg * ho * common).mean(axis=1)
+    if ccp is not None and not include_ccp_dva:
+        d = np.zeros_like(c)
+        unilateral_dva = 0.0
+    else:
+        d = (neg * ho * common).mean(axis=1)
+        unilateral_dva = float((-np.diff(so, axis=0) * neg).mean(axis=1).sum())
 
     kva_by_model = None
     if costs is None:
@@ -644,13 +724,15 @@ def _calculate_from_exposure(
             so=so,
             ho=ho,
             simulation=simulation,
+            ccp=ccp,
+            clearing_account=clearing_account,
         )
     else:
         fca, fba, mva, kva = costs.steps(exposure, h, joint, simulation)
 
     return XVAResult(
         float((-np.diff(sc, axis=0) * pos).mean(axis=1).sum()),
-        float((-np.diff(so, axis=0) * neg).mean(axis=1).sum()),
+        unilateral_dva,
         float(c.sum()),
         float(d.sum()),
         c,
@@ -970,36 +1052,60 @@ class XVACalculator:
     def portfolio(
         cls,
         portfolio,
-        counterparties,
+        counterparties=(),
         own=None,
         *,
+        ccps=(),
         simulation=None,
         currency=None,
         costs=None,
+        ccp_costs=None,
         allow_mixed=False,
         portfolio_costs: XVACosts | None = None,
         positions=None,
+        include_ccp_dva=False,
     ):
-        """Price a complete partition of trades, with no cross-counterparty netting.
+        """Price a complete partition of trades across bilateral counterparties and CCPs.
 
-        Supply shared terms or a mapping of counterparty IDs to XVACosts.
-        PortfolioCapitalModel instances in shared costs or portfolio_costs are
+        Supply shared terms or a mapping of counterparty IDs to ``XVACosts`` (and
+        optionally ``ccp_costs`` keyed by ``ccp_id`` or a shared ``XVACosts``).
+        PortfolioCapitalModel instances in shared costs or ``portfolio_costs`` are
         evaluated once across the full portfolio and added to total KVA.
-        Pass positions alongside a precomputed ScenarioValuation when a
-        CapitalModel inspects individual contracts.
-        Each counterparty must define its own disjoint netting sets.
+        Pass ``positions`` alongside a precomputed ``ScenarioValuation`` when a
+        ``CapitalModel`` or metadata-driven ``CCP`` topology inspects individual
+        contracts.
         """
-        counterparties, ids = _validate_partition(portfolio, counterparties)
+        counterparties = tuple(counterparties)
+        ccps = tuple(ccps)
+        use_topology = bool(ccps) or any(
+            isinstance(cp, Counterparty) and not cp.netting_sets
+            for cp in counterparties
+        )
+        if not use_topology:
+            counterparties, ids = _validate_partition(portfolio, counterparties)
+            topo = None
+        else:
+            topo = resolve_clearing_topology(
+                portfolio, counterparties, ccps, positions=positions
+            )
+            ids = set(topo.bilateral.keys())
+
         pf_cost_entries: list[XVACosts] = []
         explicit_pf = _validate_portfolio_costs(portfolio_costs)
         if explicit_pf is not None:
             pf_cost_entries.append(explicit_pf)
 
+        shared_cp_costs = None
         if isinstance(costs, Mapping):
-            if set(costs) != ids:
-                raise ValueError(
-                    "Supply costs for exactly the portfolio counterparties"
-                )
+            all_cp_ids = {cp.counterparty_id for cp in counterparties}
+            if not use_topology:
+                if set(costs) != ids:
+                    raise ValueError(
+                        "Supply costs for exactly the portfolio counterparties"
+                    )
+            else:
+                if not ids.issubset(set(costs)) or not set(costs).issubset(all_cp_ids):
+                    raise ValueError("Supply costs for the portfolio counterparties")
             for k, c in costs.items():
                 if c is not None and not isinstance(c, XVACosts):
                     raise TypeError(f"Supply XVACosts for counterparty {k!r}")
@@ -1016,24 +1122,76 @@ class XVACalculator:
                 shared_cp_costs, auto_pf = costs.split_portfolio_capital()
                 if auto_pf is not None:
                     pf_cost_entries.insert(0, auto_pf)
-            else:
-                shared_cp_costs = None
             cp_costs_map = {cid: shared_cp_costs for cid in ids}
 
-        collapse = not _has_capital_models(costs, explicit_pf)
-        pos_map = _resolve_positions(portfolio, positions)
-        groups = tuple(group for cp in counterparties for group in cp.netting_sets)
-        values, groups = _valuation(
-            portfolio, simulation, currency, groups, collapse=collapse
+        ccp_ids = set(topo.cleared.keys()) if topo is not None else set()
+        ccp_costs_map: dict[str, XVACosts | None] = {}
+        if isinstance(ccp_costs, Mapping):
+            all_ccp_ids = {c.ccp_id for c in ccps}
+            if not ccp_ids.issubset(set(ccp_costs)) or not set(ccp_costs).issubset(
+                all_ccp_ids
+            ):
+                raise ValueError("Supply ccp_costs for the portfolio CCPs")
+            for k, c in ccp_costs.items():
+                if c is not None and not isinstance(c, XVACosts):
+                    raise TypeError(f"Supply XVACosts for CCP {k!r}")
+                if c is not None and c.has_portfolio_capital:
+                    raise ValueError(
+                        "PortfolioCapitalModel must be supplied via shared costs "
+                        "or portfolio_costs, not per-CCP costs"
+                    )
+            ccp_costs_map = dict(ccp_costs)
+        elif ccp_costs is not None:
+            if not isinstance(ccp_costs, XVACosts):
+                raise TypeError("Supply XVACosts for ccp_costs")
+            shared_ccp, auto_pf_ccp = ccp_costs.split_portfolio_capital()
+            if auto_pf_ccp is not None:
+                pf_cost_entries.append(auto_pf_ccp)
+            ccp_costs_map = {cid: shared_ccp for cid in ccp_ids}
+        else:
+            ccp_costs_map = {cid: shared_cp_costs for cid in ccp_ids}
+
+        has_im_model = any(
+            isinstance(acct.initial_margin, InitialMarginModel)
+            for c in ccps
+            for acct in c.accounts
         )
-        results = {}
-        exposures = {}
+        collapse = (
+            not _has_capital_models(costs, explicit_pf)
+            and not _has_capital_models(ccp_costs)
+            and not has_im_model
+            and not any(c.costs is not None and c.costs.capital_models for c in ccps)
+        )
+        pos_map = _resolve_positions(portfolio, positions)
+
+        if topo is None:
+            bilateral_items = [
+                (cp.counterparty_id, cp, cp.netting_sets) for cp in counterparties
+            ]
+            cleared_items = []
+        else:
+            bilateral_items = [
+                (cid, cp, sets) for cid, (cp, sets) in topo.bilateral.items()
+            ]
+            cleared_items = [
+                (cid, ccp, acct_pairs)
+                for cid, (ccp, acct_pairs) in topo.cleared.items()
+            ]
+
+        all_groups = tuple(
+            group for _, _, sets in bilateral_items for group in sets
+        ) + tuple(ns for _, _, acct_pairs in cleared_items for _, ns in acct_pairs)
+        values, resolved_groups = _valuation(
+            portfolio, simulation, currency, all_groups, collapse=collapse
+        )
+
+        results: dict[str, XVAResult] = {}
+        exposures: dict[str, ExposureProfile] = {}
         start = 0
-        for cp in counterparties:
-            key = cp.counterparty_id
+        for key, cp, orig_sets in bilateral_items:
             terms = cp_costs_map[key]
-            end = start + len(cp.netting_sets)
-            cp_sets = tuple(groups[start:end])
+            end = start + len(orig_sets)
+            cp_sets = tuple(resolved_groups[start:end])
             cp_trade_ids = tuple(k for g in cp_sets for k in g.trade_ids)
             cp_positions = (
                 {k: pos_map[k] for k in cp_trade_ids if k in pos_map} if pos_map else {}
@@ -1055,18 +1213,112 @@ class XVACalculator:
             )
             start = end
 
-        combined = _combine(tuple(results.values()), by_counterparty=results)
+        ccp_results: dict[str, XVAResult] = {}
+        ccp_exposures: dict[str, ExposureProfile] = {}
+        for ccp_key, ccp, acct_pairs in cleared_items:
+            ccp_base_costs = (
+                ccp.costs if ccp.costs is not None else ccp_costs_map.get(ccp_key)
+            )
+            acct_results: dict[str, XVAResult] = {}
+            acct_exposures: list[ExposureProfile] = []
+            for acct, _ in acct_pairs:
+                ns = resolved_groups[start]
+                start += 1
+                acct_trade_ids = ns.trade_ids
+                acct_positions = (
+                    {k: pos_map[k] for k in acct_trade_ids if k in pos_map}
+                    if pos_map
+                    else {}
+                )
+                exp = ExposureCalculator.calculate(values, ns, simulation=simulation)
+                acct_exposures.append(exp)
+                eff_costs = _merge_ccp_account_costs(
+                    ccp=ccp,
+                    account=acct,
+                    base_costs=acct.costs if acct.costs is not None else ccp_base_costs,
+                    exposure=exp,
+                    valuation=values,
+                    positions=acct_positions,
+                    simulation=simulation,
+                )
+                acct_results[acct.account_id] = _calculate_from_exposure(
+                    exp,
+                    None,
+                    own,
+                    allow_mixed=allow_mixed,
+                    costs=eff_costs,
+                    simulation=simulation,
+                    valuation=values,
+                    sets=(ns,),
+                    positions=acct_positions,
+                    allow_empty=True,
+                    ccp=ccp,
+                    clearing_account=acct,
+                    include_ccp_dva=include_ccp_dva,
+                )
+
+            ccp_res = _combine(
+                tuple(acct_results.values()),
+                by_clearing_account=acct_results,
+            )
+            if ccp.default_fund is not None:
+                df_exp = acct_exposures[0]
+                df_measures = [df_exp.measure]
+                sc_df, hc_df, _ = _credit_inputs(ccp, df_exp, df_measures)
+                so_df, ho_df, _ = _credit_inputs(own, df_exp, df_measures)
+                if len(set(df_measures)) != 1 and not allow_mixed:
+                    raise ValueError(
+                        "Mixed probability measures require allow_mixed=True"
+                    )
+                df_spread = ccp.default_fund_spread
+                if df_spread is None and ccp_base_costs is not None:
+                    df_spread = ccp_base_costs.borrowing_spread
+                if df_spread is None:
+                    df_spread = 0.0
+                dfva_steps = integrate_capital(
+                    ccp.default_fund,
+                    df_spread,
+                    dates=df_exp.dates,
+                    discounts=df_exp.discounts,
+                    measure=df_exp.measure,
+                    currency=df_exp.currency,
+                    hazard=hc_df + ho_df,
+                    survival=sc_df * so_df,
+                    simulation=simulation,
+                    name="default_fund",
+                )
+                ccp_res = replace(ccp_res, dfva_steps=ccp_res.dfva_steps + dfva_steps)
+
+            ccp_results[ccp_key] = ccp_res
+            if len(acct_exposures) == 1:
+                ccp_exposures[ccp_key] = acct_exposures[0]
+            else:
+                ccp_exposures[ccp_key] = ExposureCalculator.calculate(
+                    values,
+                    tuple(ns for _, ns in acct_pairs),
+                    simulation=simulation,
+                )
+
+        all_entity_results = (*results.values(), *ccp_results.values())
+        by_ccp_out = ccp_results if ccps else None
+        combined = _combine(
+            all_entity_results,
+            by_counterparty=results,
+            by_ccp=by_ccp_out,
+        )
         if not pf_cost_entries:
             return combined
 
-        first_exp = next(iter(exposures.values()))
+        first_exp = next(iter(exposures.values()), None) or next(
+            iter(ccp_exposures.values())
+        )
         pf_measures = [values.measure]
         so, ho, _ = _credit_inputs(own, first_exp, pf_measures)
         if len(set(pf_measures)) != 1 and not allow_mixed:
             raise ValueError("Mixed probability measures require allow_mixed=True")
         ctx = PortfolioCapitalContext(
             positions=pos_map,
-            counterparties=counterparties,
+            counterparties=tuple(cp for _, cp, _ in bilateral_items),
             exposures=exposures,
             dates=values.dates,
             discounts=values.discounts,
@@ -1074,6 +1326,8 @@ class XVACalculator:
             currency=values.currency,
             valuation=values,
             simulation=simulation,
+            ccps=tuple(ccp for _, ccp, _ in cleared_items),
+            ccp_exposures=ccp_exposures,
         )
         n_steps = len(values.dates) - 1
         pf_kva = np.zeros(n_steps, dtype=float)
@@ -1133,7 +1387,179 @@ class XVACalculator:
             pf_kva,
             kva_steps_by_model=pf_by_model,
         )
-        return _combine((combined, pf_result), by_counterparty=results)
+        return _combine(
+            (combined, pf_result),
+            by_counterparty=results,
+            by_ccp=by_ccp_out,
+        )
+
+    @classmethod
+    def clearing_impact(
+        cls,
+        portfolio,
+        trade_ids,
+        ccp: CCP,
+        counterparties,
+        own=None,
+        *,
+        clearing_account: str | None = None,
+        ccps=(),
+        simulation=None,
+        currency=None,
+        costs=None,
+        ccp_costs=None,
+        portfolio_costs: XVACosts | None = None,
+        allow_mixed=False,
+        include_ccp_dva=False,
+    ) -> ClearingImpactResult:
+        """Compare bilateral xVA vs. post-novation CCP xVA for selected `trade_ids`.
+
+        Evaluates the portfolio on a single shared ScenarioValuation so there is
+        zero Monte Carlo noise between the pre-clearing and post-clearing runs.
+        """
+        if not isinstance(portfolio, Portfolio):
+            raise TypeError(
+                "clearing_impact requires a Portfolio with Position metadata."
+            )
+        if not isinstance(ccp, CCP):
+            raise TypeError("Supply a CCP instance.")
+        target_ids = (trade_ids,) if isinstance(trade_ids, str) else tuple(trade_ids)
+        if not target_ids:
+            raise ValueError("Specify at least one trade_id to novate.")
+        missing = set(target_ids) - set(portfolio.ids)
+        if missing:
+            raise KeyError(next(iter(missing)))
+
+        acct = ccp.get_account(clearing_account)
+        all_ccps = list(ccps)
+        if all(c.ccp_id != ccp.ccp_id for c in all_ccps):
+            all_ccps.append(ccp)
+
+        values = portfolio.valuate_scenarios(simulation, currency)
+        target_set = set(target_ids)
+        before_positions = []
+        after_positions = []
+        for tid, pos in zip(portfolio.ids, portfolio.positions):
+            if tid in target_set:
+                if pos.counterparty is None:
+                    raise ValueError(
+                        f"Trade {tid!r} needs an executing counterparty to compare "
+                        "bilateral vs. cleared xVA."
+                    )
+                before_positions.append(
+                    replace(
+                        pos,
+                        trade_id=tid,
+                        ccp=None,
+                        clearing_account=None,
+                        clearing_status=ClearingStatus.BILATERAL,
+                    )
+                )
+                after_positions.append(
+                    replace(
+                        pos,
+                        trade_id=tid,
+                        ccp=ccp.ccp_id,
+                        clearing_account=acct.account_id,
+                        clearing_status=ClearingStatus.CLEARED,
+                    )
+                )
+            else:
+                before_positions.append(replace(pos, trade_id=tid))
+                after_positions.append(replace(pos, trade_id=tid))
+
+        before_book = Portfolio(before_positions)
+        after_book = Portfolio(after_positions)
+
+        before_has_ccps = any(p.is_cleared for p in before_book.positions)
+        before_ccps = tuple(all_ccps) if before_has_ccps else ()
+        before = cls.portfolio(
+            values,
+            counterparties,
+            own,
+            ccps=before_ccps,
+            simulation=simulation,
+            costs=costs,
+            ccp_costs=ccp_costs if before_has_ccps else None,
+            portfolio_costs=portfolio_costs,
+            positions=before_book,
+            allow_mixed=allow_mixed,
+            include_ccp_dva=include_ccp_dva,
+        )
+        after = cls.portfolio(
+            values,
+            counterparties,
+            own,
+            ccps=tuple(all_ccps),
+            simulation=simulation,
+            costs=costs,
+            ccp_costs=ccp_costs,
+            portfolio_costs=portfolio_costs,
+            positions=after_book,
+            allow_mixed=allow_mixed,
+            include_ccp_dva=include_ccp_dva,
+        )
+
+        # Build per-counterparty and per-CCP diffs (after - before).
+        all_cp_keys = tuple(
+            dict.fromkeys(
+                [
+                    *(before.by_counterparty or ()),
+                    *(after.by_counterparty or ()),
+                ]
+            )
+        )
+        zero_res = XVAResult(
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            np.zeros_like(after.cva_steps),
+            np.zeros_like(after.dva_steps),
+            after.measures,
+        )
+        diff_cp = {
+            k: _combine(
+                (
+                    (after.by_counterparty or {}).get(k, zero_res),
+                    (before.by_counterparty or {}).get(k, zero_res),
+                ),
+                subtract=True,
+            )
+            for k in all_cp_keys
+        }
+        all_ccp_keys = tuple(
+            dict.fromkeys(
+                [
+                    *(before.by_ccp or ()),
+                    *(after.by_ccp or ()),
+                ]
+            )
+        )
+        diff_ccp = {
+            k: _combine(
+                (
+                    (after.by_ccp or {}).get(k, zero_res),
+                    (before.by_ccp or {}).get(k, zero_res),
+                ),
+                subtract=True,
+            )
+            for k in all_ccp_keys
+        }
+        delta = _combine(
+            (after, before),
+            subtract=True,
+            by_counterparty=diff_cp,
+            by_ccp=diff_ccp,
+        )
+        return ClearingImpactResult(
+            trade_ids=target_ids,
+            ccp_id=ccp.ccp_id,
+            clearing_account=acct.account_id,
+            before=before,
+            after=after,
+            delta=delta,
+        )
 
     @staticmethod
     def calculate(
@@ -1148,10 +1574,11 @@ class XVACalculator:
         sets=None,
         trade_id=None,
         positions=None,
+        include_ccp_dva=False,
     ):
         """Calculate xVA for a profile, scenario valuation, portfolio or single trade.
 
-        Pass a simulation for raw positions. Use a Counterparty with explicit
+        Pass a simulation for raw positions. Use a Counterparty or CCP with explicit
         sets or provide sets separately. Without sets, trades are gross.
         Use trade_id for standalone pricing under the trade's own CSA.
         Pass positions alongside a precomputed ScenarioValuation or
@@ -1162,6 +1589,12 @@ class XVACalculator:
             raise TypeError("Supply XVACosts for the selected trades")
         if isinstance(own, Counterparty) and own.survival_curve is None:
             raise ValueError("Supply an explicit own default curve")
+
+        ccp_obj = counterparty if isinstance(counterparty, CCP) else None
+        acct_obj = counterparty if isinstance(counterparty, ClearingAccount) else None
+        if ccp_obj is not None:
+            if len(ccp_obj.accounts) == 1:
+                acct_obj = ccp_obj.accounts[0]
 
         valuation = None
         active_sets = sets
@@ -1174,6 +1607,17 @@ class XVACalculator:
         else:
             if sets is None and isinstance(counterparty, Counterparty):
                 sets = counterparty.netting_sets or None
+            elif sets is None and isinstance(counterparty, ClearingAccount):
+                sets = (
+                    (counterparty.as_netting_set(),) if counterparty.trade_ids else None
+                )
+            elif sets is None and isinstance(counterparty, CCP):
+                sets = (
+                    tuple(
+                        a.as_netting_set() for a in counterparty.accounts if a.trade_ids
+                    )
+                    or None
+                )
             book, sets = _select(exposure, sets, trade_id)
             trade_ids = tuple(k for g in sets for k in g.trade_ids) if sets else None
             pos_map = _resolve_positions(book, positions, trade_ids=trade_ids)
@@ -1187,7 +1631,7 @@ class XVACalculator:
 
         return _calculate_from_exposure(
             exposure,
-            counterparty,
+            None if ccp_obj is not None or acct_obj is not None else counterparty,
             own,
             allow_mixed=allow_mixed,
             costs=costs,
@@ -1195,4 +1639,66 @@ class XVACalculator:
             valuation=valuation,
             sets=active_sets,
             positions=pos_map,
+            ccp=ccp_obj,
+            clearing_account=acct_obj,
+            include_ccp_dva=include_ccp_dva,
         )
+
+
+def _merge_ccp_account_costs(
+    *,
+    ccp: CCP,
+    account: ClearingAccount,
+    base_costs: XVACosts | None,
+    exposure: ExposureProfile,
+    valuation: ScenarioValuation | None,
+    positions: Mapping[str, Position | BondPosition],
+    simulation,
+) -> XVACosts | None:
+    """Merge account-level InitialMarginModel and CCP fee spreads into XVACosts."""
+    im = account.initial_margin
+    if im is None:
+        return base_costs
+
+    if isinstance(im, InitialMarginModel):
+        ctx = InitialMarginContext(
+            ccp=ccp,
+            account=account,
+            exposure=exposure,
+            valuation=valuation,
+            positions=positions,
+            simulation=simulation,
+        )
+        im_balance = im.margin(ctx)
+    else:
+        im_balance = im
+
+    borrowing = None if base_costs is None else base_costs.borrowing_spread
+    lending = None if base_costs is None else base_costs.lending_spread
+    margin_spread = None if base_costs is None else base_costs.margin_spread
+    capital = None if base_costs is None else base_costs.capital
+    cost_of_capital = None if base_costs is None else base_costs.cost_of_capital
+
+    if margin_spread is None:
+        if borrowing is not None:
+            margin_spread = borrowing
+        elif ccp.clearing_fee_spread is not None:
+            margin_spread = ccp.clearing_fee_spread
+        else:
+            margin_spread = 0.0
+    if (
+        ccp.clearing_fee_spread is not None
+        and margin_spread is not ccp.clearing_fee_spread
+        and isinstance(margin_spread, (int, float, np.number, np.ndarray))
+        and isinstance(ccp.clearing_fee_spread, (int, float, np.number, np.ndarray))
+    ):
+        margin_spread = margin_spread + ccp.clearing_fee_spread
+
+    return XVACosts(
+        borrowing_spread=borrowing,
+        lending_spread=lending,
+        initial_margin=im_balance,
+        margin_spread=margin_spread,
+        capital=capital,
+        cost_of_capital=cost_of_capital,
+    )

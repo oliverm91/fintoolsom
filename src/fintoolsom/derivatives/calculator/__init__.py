@@ -142,8 +142,11 @@ class Calculator:
         if isinstance(instrument, Swaption):
             return _rate_options.get_swaption_mtm(instrument, market, currency)
 
+        from ...fixedIncome.Repo import _SecuredFinancing
         from ...portfolio.positions import Position, BondPosition
 
+        if isinstance(instrument, _SecuredFinancing):
+            return instrument.valuate(market, currency)
         if isinstance(instrument, BondPosition):
             return instrument.valuate(market, currency)
         if isinstance(instrument, Position):

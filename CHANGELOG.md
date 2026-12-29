@@ -1,3 +1,20 @@
+## v5.2.0 (2026-12-29)
+
+### Added
+
+- **Secured financing (`Repo` & `Pacto`).** Added `Repo` (1..N `InternationalBond` collaterals), `Pacto` (1..N `CLBond` or `Deposit` collaterals; CLP monthly linear Act/30 default and USD/CLF annual linear Act/360 default, configurable via `Rate`), `RepoSide` (`ASSET`/`LIABILITY`), `CollateralItem`, `AgreementMarginSummary` and `agreement_margin_summary` in `fintoolsom.fixedIncome`. Integrated into `Calculator.valuate`, `Portfolio`, `SimulationGrid.from_portfolio` and `ScenarioValuation` with FX-only accrued mode (`valuation_mode="accrued"`, `fx_mode="spot"`), optional discounted MTM mode (`valuation_mode="discounted"`) and open repos (`is_open=True`, `notice_days`).
+- **Native CCP modeling & trade lineage.** Added `ClearingStatus` (`BILATERAL`, `PENDING_NOVATION`, `CLEARED`) and optional keyword-only lineage fields (`counterparty`, `ccp`, `clearing_account`, `clearing_status`, `is_cleared`) on `Position` and `BondPosition`, plus commercial vs. risk-bearer views on `Portfolio` (`by_executing_counterparty`, `by_risk_bearer`, `cleared_ids`, `bilateral_ids`). Added `CCP`, `ClearingAccount`, `ClearingRole` (`DIRECT_MEMBER`/`CLIENT`), `SegregationType`, `SettlementStyle` (`STM`/`CTM`), `InitialMarginModel` (`QuantileMPORMarginModel`, `ScheduleMarginModel`), `CCPCapitalContext`, `CCPCapitalModel`, `ClearingTopology`, `resolve_clearing_topology` and `ClearingImpactResult` in `fintoolsom.risk`. Extended `Counterparty.default_csa`, `ExposureCalculator.calculate`, `XVAResult` (`dfva`, `dfva_steps`, `by_ccp`, `by_clearing_account`), `XVACalculator.portfolio` (multilateral CCP netting, DFVA and QCCP exemption from bilateral `CounterpartyCapitalModel`) and `XVACalculator.clearing_impact`.
+- **Portfolio sensitivities, risk attribution & unified reporting.** Added `portfolio_dv01` (with optional convexity and `ModelSet` spread propagation), `portfolio_key_rate_dv01` (`"zero_tent"` and `"forward_bucket"`), `portfolio_fx_delta` (with optional FX gamma, spot-equivalent notional and UF shocks), `portfolio_cs01`, `portfolio_jtd`, `portfolio_vega` (FX, cap/floor and swaption surfaces), `portfolio_quote_dv01` (`"rebootstrap"` and `"jacobian"`), `portfolio_risk_attribution` (exact additive `component_es` and `component_var`, standalone and incremental VaR/ES), `xva_cs01`, `xva_sensitivities` (common-random-number rate and FX xVA sensitivities) and `build_portfolio_risk_report` (`PortfolioRiskReport`) in `fintoolsom.risk`. Added curve segment bumping (`PillarCurve.bump_segment_bps`) and volatility surface bump helpers (`VolatilitySurface.parallel_bump`/`bump_tenor`/`with_foreign_curve`, `CapFloorVolSurface.parallel_bump`/`bump_expiry`, `SwaptionVolCube.parallel_bump`/`bump_slice`).
+
+### Performance
+
+- **Stress testing & sensitivities.** Replaced full deep copies in `StressScenario.apply` with shallow market cloning (`_shallow_clone_market`) and reused `ValuationBatch` across bumped valuations in portfolio sensitivity routines.
+
+### Docs
+
+- Added runnable walkthrough [Portfolio sensitivities, Repos, Pactos and CCPs](docs/recipes/portfolio_risk.md), updated [Monte Carlo & xVA methodology](docs/methodology/simulation-xva.md), [International bonds & risk methodology](docs/methodology/bond-risk.md), [glossary](docs/glossary.md), [cookbook](docs/cookbook.md), API references (`fixedIncome`, `portfolio`, `risk`) and `README.md`.
+- Added [notebook 07](quantlib-comparison/07_risk_sensitivities_ccp_ore.ipynb) and `quantlib-comparison/ore_helpers.py` cross-validating parallel/key-rate DV01, FX delta, CS01, vega, `Repo`/`Pacto` and native CCP multilateral netting against Open Source Risk Engine (ORE 1.8).
+
 ## v5.1.0 (2026-12-29)
 
 ### Added

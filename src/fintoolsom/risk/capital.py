@@ -30,6 +30,8 @@ class InstrumentCapitalContext:
     counterparty: Counterparty | None = None
     netting_set: NettingSet | None = None
     simulation: object | None = None
+    ccp: object | None = None
+    clearing_account: object | None = None
 
     @property
     def dates(self) -> tuple[date, ...]:
@@ -61,6 +63,27 @@ class CounterpartyCapitalContext:
 
 
 @dataclass(frozen=True)
+class CCPCapitalContext:
+    """Inputs provided to a CCPCapitalModel for one CCP clearing account."""
+
+    ccp: object
+    account: object
+    exposure: ExposureProfile
+    positions: Mapping[str, Position | BondPosition] = field(default_factory=dict)
+    netting_set: NettingSet | None = None
+    valuation: ScenarioValuation | None = None
+    simulation: object | None = None
+
+    @property
+    def dates(self) -> tuple[date, ...]:
+        return self.exposure.dates
+
+    @property
+    def currency(self) -> Currency | None:
+        return self.exposure.currency
+
+
+@dataclass(frozen=True)
 class PortfolioCapitalContext:
     """Inputs provided to a PortfolioCapitalModel across the entire book."""
 
@@ -73,6 +96,8 @@ class PortfolioCapitalContext:
     currency: Currency | None = None
     valuation: ScenarioValuation | None = None
     simulation: object | None = None
+    ccps: tuple = ()
+    ccp_exposures: Mapping[str, ExposureProfile] = field(default_factory=dict)
 
 
 class _DefaultName:
@@ -113,13 +138,23 @@ class InstrumentCapitalModel(CapitalModel):
 
 
 class CounterpartyCapitalModel(CapitalModel):
-    """Capital model evaluated per counterparty with its netting sets and trades."""
+    """Capital model evaluated per bilateral counterparty with its netting sets and trades."""
 
     survival: CapitalSurvival = "joint"
 
     @abstractmethod
     def capital(self, ctx: CounterpartyCapitalContext) -> ArrayLike:
         """Return nonnegative capital in reporting currency for one counterparty."""
+
+
+class CCPCapitalModel(CapitalModel):
+    """Capital model evaluated per CCP clearing account (QCCP weights, STM, default fund)."""
+
+    survival: CapitalSurvival = "own"
+
+    @abstractmethod
+    def capital(self, ctx: CCPCapitalContext) -> ArrayLike:
+        """Return nonnegative capital in reporting currency for one CCP account."""
 
 
 class PortfolioCapitalModel(CapitalModel):

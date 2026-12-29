@@ -341,6 +341,68 @@ class CapFloorVolSurface:
             new_as_of, self.index, new_slices, vol_type=self.vol_type, shift=self.shift
         )
 
+    def _bump_slices(self, shifts: Mapping[int, float]) -> CapFloorVolSurface:
+        new_slices: list[_CapletSlice] = []
+        for idx, s in enumerate(self._slices):
+            dv = shifts.get(idx, 0.0)
+            if dv == 0.0:
+                new_slices.append(s)
+                continue
+            new_atm = s.atm_vol + dv
+            if new_atm <= 0.0:
+                raise ValueError("Bumped caplet volatility must remain positive.")
+            new_sabr = None
+            if s.sabr is not None:
+                alpha = SABRModel.alpha_from_atm(
+                    s.forward,
+                    s.expiry,
+                    new_atm,
+                    beta=s.sabr.beta,
+                    rho=s.sabr.rho,
+                    nu=s.sabr.nu,
+                    shift=s.sabr.shift,
+                    vol_type=self.vol_type,
+                )
+                new_sabr = SABRModel(
+                    alpha=alpha,
+                    beta=s.sabr.beta,
+                    rho=s.sabr.rho,
+                    nu=s.sabr.nu,
+                    shift=s.sabr.shift,
+                )
+            new_vols = tuple(float(v + dv) for v in s.vols)
+            if any(v <= 0.0 for v in new_vols):
+                raise ValueError("Bumped caplet volatilities must remain positive.")
+            new_slices.append(
+                _CapletSlice(
+                    expiry=s.expiry,
+                    forward=s.forward,
+                    atm_vol=float(new_atm),
+                    sabr=new_sabr,
+                    strikes=s.strikes,
+                    vols=new_vols,
+                )
+            )
+        return CapFloorVolSurface(
+            self.as_of, self.index, new_slices, vol_type=self.vol_type, shift=self.shift
+        )
+
+    def parallel_bump(self, dv: float) -> CapFloorVolSurface:
+        """Return an independent surface with every expiry slice shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        return self._bump_slices({i: float(dv) for i in range(len(self._slices))})
+
+    def bump_expiry(self, expiry: float, dv: float) -> CapFloorVolSurface:
+        """Return an independent surface with one expiry slice shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        target = float(expiry)
+        for i, s in enumerate(self._slices):
+            if abs(s.expiry - target) < 1e-6:
+                return self._bump_slices({i: float(dv)})
+        raise KeyError(f"Expiry {expiry} not found in CapFloorVolSurface.")
+
 
 def _par_swap_rate_from_market(
     market: Market,
@@ -601,3 +663,63 @@ class SwaptionVolCube:
             vol_type=self.vol_type,
             shift=self.shift,
         )
+
+    def _bump_keys(
+        self, shifts: Mapping[tuple[float, float], float]
+    ) -> SwaptionVolCube:
+        new_slices: dict[tuple[float, float], SABRModel] = {}
+        for key, model in self._slices.items():
+            dv = shifts.get(key, 0.0)
+            if dv == 0.0:
+                new_slices[key] = model
+                continue
+            exp, _ = key
+            f0 = self._forwards[key]
+            atm = model.implied_vol(f0, f0, exp, self.vol_type)
+            new_atm = atm + dv
+            if new_atm <= 0.0:
+                raise ValueError("Bumped swaption volatility must remain positive.")
+            alpha = SABRModel.alpha_from_atm(
+                f0,
+                exp,
+                new_atm,
+                beta=model.beta,
+                rho=model.rho,
+                nu=model.nu,
+                shift=model.shift,
+                vol_type=self.vol_type,
+            )
+            new_slices[key] = SABRModel(
+                alpha=alpha,
+                beta=model.beta,
+                rho=model.rho,
+                nu=model.nu,
+                shift=model.shift,
+            )
+        return SwaptionVolCube(
+            self.as_of,
+            self.index,
+            new_slices,
+            dict(self._forwards),
+            vol_type=self.vol_type,
+            shift=self.shift,
+        )
+
+    def parallel_bump(self, dv: float) -> SwaptionVolCube:
+        """Return an independent cube with every ``(expiry, tenor)`` slice shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        return self._bump_keys({k: float(dv) for k in self._slices})
+
+    def bump_slice(
+        self, expiry: float, swap_tenor: float, dv: float
+    ) -> SwaptionVolCube:
+        """Return an independent cube with one ``(expiry, swap_tenor)`` slice shifted by `dv`."""
+        if not np.isfinite(dv):
+            raise ValueError("Volatility bump dv must be finite.")
+        key = (round(float(expiry), 6), round(float(swap_tenor), 6))
+        if key not in self._slices:
+            raise KeyError(
+                f"No SABR slice for (expiry={expiry}, swap_tenor={swap_tenor})."
+            )
+        return self._bump_keys({key: float(dv)})

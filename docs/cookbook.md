@@ -23,6 +23,8 @@ Start with a price you need to explain, a trade to hedge or a market to calibrat
 | How do I calibrate a short-rate model and simulate correlated curves and FX? | [Calibrate and run a joint Monte Carlo simulation](recipes/simulation_xva.md) |
 | How does a CSA affect exposure, credit and funding costs? | [Compute exposure profiles and bilateral xVA](recipes/simulation_xva.md#compute-exposure-profiles-and-bilateral-xva) |
 | How do full substitution and top-ups affect FVA and CollVA? | [Compare cash and bond collateral](recipes/simulation_xva.md#compare-cash-and-bond-collateral) |
+| How do I value a Repo or Pacto and measure cross-asset DV01, FX delta and CS01? | [Portfolio sensitivities, Repos and Pactos](recipes/portfolio_risk.md) |
+| How does clearing trades at a CCP change CVA, MVA, DFVA and capital? | [Model native CCP clearing and novation impact](recipes/portfolio_risk.md#model-native-ccp-clearing-dfva-qccp-capital-and-novation-impact) |
 
 ## Run a notebook
 
@@ -38,4 +40,5 @@ recipes/bonds
 recipes/market
 recipes/hedging
 recipes/simulation_xva
+recipes/portfolio_risk
 ```

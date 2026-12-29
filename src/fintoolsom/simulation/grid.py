@@ -55,7 +55,14 @@ def contract_dates(position):
         yield trade.expiry_date
         yield from contract_dates(trade.swap)
     else:
-        raise TypeError(f"Missing contract schedule for {type(trade).__name__}")
+        from ..fixedIncome.Repo import _SecuredFinancing
+
+        if isinstance(trade, _SecuredFinancing):
+            yield trade.start_date
+            if trade.end_date is not None:
+                yield trade.end_date
+        else:
+            raise TypeError(f"Missing contract schedule for {type(trade).__name__}")
 
 
 @dataclass(frozen=True)
@@ -72,7 +79,14 @@ class SimulationGrid:
 
     @classmethod
     def from_portfolio(
-        cls, portfolio, as_of, reporting_dates=None, *, agreements=(), include_cpi=False
+        cls,
+        portfolio,
+        as_of,
+        reporting_dates=None,
+        *,
+        agreements=(),
+        ccps=(),
+        include_cpi=False,
     ):
         events = {
             d for p in portfolio.positions for d in contract_dates(p) if d and d > as_of
@@ -89,7 +103,10 @@ class SimulationGrid:
             while pub <= end:
                 events.add(pub)
                 pub = next_cpi_publication_date(pub)
-        for csa in agreements:
+        all_agreements = list(agreements)
+        for ccp in ccps:
+            all_agreements.extend(getattr(ccp, "agreements", ()))
+        for csa in all_agreements:
             assets = getattr(csa, "eligible_collateral", ())
             if getattr(csa, "substitution_mode", None) == "NONE":
                 assets = assets[:1]

@@ -51,7 +51,7 @@ For example, with a USD 100,000 counterparty threshold, a USD 50,000 MTA and no 
 `XVACalculator.calculate` accepts a single derivative, a `Position`, a `Portfolio`, a `ScenarioValuation`, or an `ExposureProfile`, and computes bilateral credit, funding, margin and capital valuation adjustments:
 
 $$
-\text{total} = \text{DVA} - \text{CVA} + \underbrace{(\text{FBA} - \text{FCA})}_{\text{FVA}} + \text{CollVA} - \text{MVA} - \text{KVA}.
+\text{total} = \text{DVA} - \text{CVA} + \underbrace{(\text{FBA} - \text{FCA})}_{\text{FVA}} + \text{CollVA} - \text{MVA} - \text{DFVA} - \text{KVA}.
 $$
 
 | Component | Sign convention | Pathwise driver |
@@ -61,6 +61,7 @@ $$
 | **FCA / FBA** | `FVA = FBA - FCA` | Clean MTM net of reusable settled collateral times `borrowing_spread` / `lending_spread` |
 | **CollVA** | Signed adjustment | Clean collateral carry less actual settled collateral carry (opt-in) |
 | **MVA** | Positive charge | Posted segregated `initial_margin` times `margin_spread` |
+| **DFVA** | Positive charge | Direct clearing member `default_fund` contribution times `default_fund_spread` |
 | **KVA** | Positive charge | Outstanding regulatory or economic `capital` times `cost_of_capital` |
 
 Funding, margin and capital parameters live in `XVACosts`. Balances and spreads accept scalars, date/interval vectors, path matrices, deterministic `Curve` objects, simulated `CurveKey` accounts, or dynamic callbacks. For regulatory methodologies that inspect contracts, ratings or cross-counterparty netting (such as SA-CCR or BA-CVA), subclass `InstrumentCapitalModel`, `CounterpartyCapitalModel`, or `PortfolioCapitalModel` and pass one or more models to `XVACosts(capital=...)`.
@@ -250,9 +251,28 @@ security loses all collateral value. A survival curve alone prices the
 surviving security without generating default events. Realized price moves
 and future default events never enter the current decision.
 
-## Market risk and stress testing
+## Central counterparties (CCPs) and trade lineage
 
-- `portfolio_risk(valuation, alpha, horizon=...)` and `tail_risk(...)` compute empirical **VaR** and exact **Expected Shortfall (ES)** on total P&L.
-- `stress_test(book, market, currency, scenarios, models=...)` revalues every position under `StressScenario` curve and FX shocks, propagating independent shocks through the `ModelSet` dependency graph.
+Every `Position` and `BondPosition` preserves both its commercial and legal risk-bearing identity through optional keyword-only lineage fields: `counterparty` (executing dealer), `ccp` (clearing house, `None` when bilateral), `clearing_account` (segregated house or client account), and `clearing_status` (`BILATERAL`, `PENDING_NOVATION`, or `CLEARED`). `Portfolio` exposes both views without workarounds:
 
-Run the [Monte Carlo and xVA walkthrough](../recipes/simulation_xva.md) to execute these steps on a CLP/USD market, or see the [simulation](../api/simulation.rst) and [risk/xVA](../api/risk.rst) API pages.
+- `by_executing_counterparty()` groups trades by executing dealer (commercial view).
+- `by_risk_bearer()` groups cleared trades by `( "CCP", ccp_id, account_id )` and bilateral or pending-novation trades by `( "COUNTERPARTY", counterparty_id )` (legal netting view).
+
+Clearing houses are modeled natively via `CCP` and `ClearingAccount`:
+
+- **Multilateral netting and settlement style.** Cleared trades executed with different dealers novate into the same `ClearingAccount` netting set (zero threshold, daily variation margin, `mpor_days` typically 5 for house accounts or 10 for client accounts). `SettlementStyle.STM` (Settled-to-Market) resets MTM daily via cash settlement; `SettlementStyle.CTM` (Collateralized-to-Market) posts variation margin as collateral.
+- **Initial Margin and Default Fund.** Plug an `InitialMarginModel` (`QuantileMPORMarginModel` or `ScheduleMarginModel`) into a `ClearingAccount` to compute dynamic pathwise IM and MVA. Direct clearing members (`ClearingRole.DIRECT_MEMBER`) may specify a `default_fund` and `default_fund_spread`, producing **DFVA**; client clearing (`ClearingRole.CLIENT`) forbids direct default fund postings.
+- **QCCP regulatory capital.** Pass a `CCPCapitalModel` alongside bilateral `CounterpartyCapitalModel` hooks in `XVACosts(capital=...)`. Qualified CCPs (`is_qccp=True`) are automatically exempted from bilateral `CounterpartyCapitalModel` (e.g., BA-CVA) and routed exclusively to `CCPCapitalModel`.
+- **Topology resolution and novation analytics.** `resolve_clearing_topology(book, counterparties, ccps)` automatically partitions a portfolio into bilateral netting sets and per-account CCP netting sets while rejecting inconsistent assignments. `XVACalculator.portfolio(..., ccps=[...])` populates `by_counterparty`, `by_ccp`, `by_clearing_account` and `dfva`, and `XVACalculator.clearing_impact(book, trade_ids, ccp, ...)` evaluates the exact before/after CVA, FVA, MVA, DFVA, KVA and total xVA impact of novating a subset of trades.
+
+## Portfolio sensitivities, market risk and stress testing
+
+`fintoolsom.risk` provides deterministic bump-and-revalue sensitivities, tail-risk attribution and unified reporting across mixed portfolios (swaps, forwards, NDFs, options, bonds, CDS, repos and pactos):
+
+- **Interest-rate DV01 and key-rate DV01.** `portfolio_dv01` bumps each active curve by ±1 bp (with optional convexity and `ModelSet` spread propagation so shifting a base curve like `ICP` shifts derived spread curves like `BTP` while keeping spreads fixed). `portfolio_key_rate_dv01` partitions rate risk across tenor buckets using `"zero_tent"` or `"forward_bucket"` weights that sum cleanly to parallel DV01. `portfolio_quote_dv01` computes market-quote DV01 and hedge ratios via `"rebootstrap"` or `"jacobian"`.
+- **FX delta, credit, and vega.** `portfolio_fx_delta` reports currency sensitivity, FX gamma and spot-equivalent notional per pair (including optional UF shocks). `portfolio_cs01` and `portfolio_jtd` measure credit spread DV01 and jump-to-default P&L for `BondPosition` and `CDS`. `portfolio_vega` computes parallel and bucketed vega across FX volatility surfaces, cap/floor surfaces and swaption cubes.
+- **xVA sensitivities.** `xva_cs01` bumps counterparty and own survival curves directly on cached exposure profiles; `xva_sensitivities` computes common-random-number (CRN) rate and FX sensitivities of CVA, DVA, FVA, MVA and total xVA.
+- **Market risk, attribution and stress testing.** `portfolio_risk(valuation, alpha, horizon=...)` and `tail_risk(...)` compute empirical **VaR** and exact **Expected Shortfall (ES)** on total P&L. `portfolio_risk_attribution` decomposes portfolio VaR and ES into exact additive `component_es` and `component_var` contributions alongside standalone and incremental metrics. `stress_test(book, market, currency, scenarios, models=...)` revalues every position under `StressScenario` curve and FX shocks via shallow market cloning.
+- **Unified report.** `build_portfolio_risk_report` assembles MTM, DV01, KRD, FX delta, CS01, JTD, vega, VaR/ES, risk attribution, exposures and xVA into a single serializable `PortfolioRiskReport`.
+
+Run the [Monte Carlo and xVA walkthrough](../recipes/simulation_xva.md) or the [Portfolio risk, Repos and CCPs walkthrough](../recipes/portfolio_risk.md), or see the [simulation](../api/simulation.rst) and [risk/xVA](../api/risk.rst) API pages.
