@@ -14,6 +14,11 @@ fixedIncome
 derivatives
 swaps
 models
+calibration
+simulation
+portfolio
+credit
+risk
 ```
 
 See also the {ref}`genindex` and the [rate preset table](../methodology/rates.md).

@@ -130,3 +130,50 @@ VolatilitySurface
 
 .. autoclass:: VolatilitySurface
    :members:
+
+Named curves and point-in-time histories
+----------------------------------------
+
+.. autoclass:: CurveKey
+   :members:
+
+.. autoclass:: DiscountCurveKey
+   :members:
+
+.. autoclass:: CurveHistory
+   :members:
+
+.. autoclass:: PCAResult
+   :members:
+
+.. autoclass:: QuoteHistory
+   :members:
+
+.. autoclass:: VolatilitySurfaceHistory
+   :members:
+
+.. autoclass:: MarketHistory
+   :members:
+
+.. autoclass:: MarketHistoryView
+   :members:
+
+Rate volatility quotes and surfaces
+-----------------------------------
+
+.. autoclass:: CapFloorVolQuote
+   :members:
+
+.. autoclass:: SwaptionVolQuote
+   :members:
+
+.. autoclass:: StrippedCapletPoint
+   :members:
+
+.. autofunction:: strip_caplet_vols
+
+.. autoclass:: CapFloorVolSurface
+   :members:
+
+.. autoclass:: SwaptionVolCube
+   :members:

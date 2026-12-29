@@ -1,5 +1,6 @@
 """Build the English manual from the checked-out package and executed recipes."""
 
+import hashlib
 import json
 import re
 from importlib.metadata import version as package_version
@@ -37,7 +38,8 @@ templates_path = ["_templates"]
 html_theme = "furo"
 html_title = project
 html_static_path = ["_static"]
-html_css_files = ["manual.css"]
+html_css_files = ["manual.css", "search-palette.css"]
+html_js_files = ["search-palette.js"]
 html_favicon = "_static/mark.svg"
 html_baseurl = "https://oliverm91.github.io/fintoolsom/"
 html_show_copyright = False
@@ -103,4 +105,16 @@ def setup(app):
 
 def render_home(app, pagename, templatename, context, doctree):
     if pagename == "index":
+        static_dir = Path(app.srcdir) / "_static"
+        h = hashlib.sha256()
+        for fname in (
+            "home.css",
+            "home-carousel.js",
+            "search-palette.css",
+            "search-palette.js",
+        ):
+            p = static_dir / fname
+            if p.is_file():
+                h.update(p.read_bytes())
+        context["asset_v"] = h.hexdigest()[:8]
         return "home.html"

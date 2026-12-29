@@ -40,3 +40,39 @@ Put
 
 .. autoclass:: Put
    :members:
+
+Rate options
+------------
+
+.. autoclass:: RateOptionGreeks
+   :members:
+
+.. autoclass:: Caplet
+   :members:
+
+.. autoclass:: Floorlet
+   :members:
+
+.. autoclass:: CapFloorOption
+   :members:
+
+.. autoclass:: Cap
+   :members:
+
+.. autoclass:: Floor
+   :members:
+
+.. autoclass:: Collar
+   :members:
+
+.. autofunction:: cap
+
+.. autofunction:: floor
+
+.. autofunction:: collar
+
+.. autoclass:: SwaptionSettlement
+   :members:
+
+.. autoclass:: Swaption
+   :members:

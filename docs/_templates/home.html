@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>fintoolsom · Fixed income in Python</title>
-  <meta name="description" content="Build curves and price bonds, swaps and FX trades in Chilean and international markets. Explore 20 tested Python examples.">
+  <meta name="description" content="Build curves, price bonds and swaps, calibrate stochastic models and run Monte Carlo xVA in Chilean and international markets.">
   <link rel="icon" href="{{ pathto('_static/mark.svg', 1) }}">
-  <link rel="stylesheet" href="{{ pathto('_static/home.css', 1) }}">
+  <link rel="stylesheet" href="{{ pathto('_static/home.css', 1) }}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{{ pathto('_static/search-palette.css', 1) }}?v={{ asset_v }}">
 </head>
-<body>
+<body data-ft-root="./">
 <header>
   <div class="wrap bar">
     <a class="brand" href="{{ pathto('index') }}"><img src="{{ pathto('_static/mark.svg', 1) }}" width="40" height="40" alt="">fintoolsom</a>
@@ -18,9 +19,10 @@
       <a href="{{ pathto('api/index') }}">Python API</a>
       <a href="https://github.com/oliverm91/fintoolsom">GitHub ↗</a>
     </nav>
-    <form action="{{ pathto('search') }}" role="search">
+    <form action="{{ pathto('search') }}" role="search" data-ft-search-trigger>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
       <input type="search" name="q" aria-label="Search documentation" placeholder="Search docs" required>
+      <kbd class="ft-kbd" data-ft-shortcut>Ctrl K</kbd>
     </form>
   </div>
 </header>
@@ -29,32 +31,218 @@
     <div>
       <div class="eyebrow">Python library &nbsp; / &nbsp; Documentation</div>
       <h1>Fixed income<br><em>in Python.</em></h1>
-      <p>Use fintoolsom to price bonds, build yield curves and hedge cross-currency cash flows in Chilean and international markets.</p>
+      <p>Use fintoolsom to price bonds, build yield curves, hedge cross-currency cash flows and run Monte Carlo simulations and xVA in Chilean and international markets.</p>
       <div class="buttons">
         <a class="primary" href="{{ pathto('start') }}">Price a BTP <span>→</span></a>
-        <a href="{{ pathto('cookbook') }}">Explore 20 examples</a>
+        <a href="{{ pathto('cookbook') }}">Explore examples</a>
       </div>
     </div>
-    <section class="panel" aria-labelledby="btp-title">
-      <div class="panel-top">
-        <h2 id="btp-title">Chilean Treasury bond</h2>
-        <time datetime="2026-06-24">24 Jun 2026</time>
-      </div>
-      <p class="panel-note">BTP · September 2030 · CLP 380 million face value</p>
-      <div class="demo">
-        <pre><code>yield_quote = Rate(CL_BOND_YIELD, <b>0.051919</b>)
+
+    <section class="panel" aria-roledescription="carousel" aria-label="Library capabilities showcase" data-ft-carousel>
+      <div class="panel-stage">
+        <!-- Slide 1: CLBond -->
+        <article class="panel-slide is-active" aria-hidden="false">
+          <div class="panel-top">
+            <h2>Chilean Treasury bond</h2>
+            <time datetime="2026-06-24">24 Jun 2026</time>
+          </div>
+          <p class="panel-note">CLBond · BTP September 2030 · CLP 380 million face value</p>
+          <div class="demo">
+            <pre><code>yield_quote = Rate(CL_BOND_YIELD, <b>0.051919</b>)
 price, par = btp.<strong>get_price</strong>(settlement, yield_quote)
 cash = btp.<strong>get_amount_value</strong>(settlement, yield_quote)</code></pre>
+          </div>
+          <dl class="ticket">
+            <div><dt>Yield</dt><dd>5.1919%</dd></div>
+            <div><dt>Price (% of par)</dt><dd>98.4054</dd></div>
+            <div><dt>Par per 100</dt><dd>101.4729514</dd></div>
+          </dl>
+          <div class="answer"><span>Settlement</span><strong>CLP 379,448,482</strong></div>
+          <a class="source" href="{{ pathto('methodology/chilean-bonds') }}">How TERA determines par →</a>
+        </article>
+
+        <!-- Slide 2: InternationalBond -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>International bond</h2>
+            <span class="panel-tag">Amortizing note</span>
+          </div>
+          <p class="panel-note">InternationalBond · 60% outstanding · USD 1 million face</p>
+          <div class="demo">
+            <pre><code>v = note.<strong>valuate</strong>(settlement, clean_price=<b>99</b>)
+risk = note.<strong>get_risk</strong>(settlement, market)</code></pre>
+          </div>
+          <dl class="ticket">
+            <div><dt>Clean / Dirty</dt><dd>99.00 / 100.50</dd></div>
+            <div><dt>Accrued</dt><dd>1.50</dd></div>
+            <div><dt>Yield</dt><dd>10.0740%</dd></div>
+          </dl>
+          <div class="answer"><span>PV 60.30 · Settlement</span><strong>USD 603,000</strong></div>
+          <a class="source" href="{{ pathto('recipes/bonds') }}">Reconcile clean, dirty and PV →</a>
+        </article>
+
+        <!-- Slide 3: Multi-curve bootstrapping -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>Multi-curve bootstrap</h2>
+            <span class="panel-tag">CLP / USD CSA</span>
+          </div>
+          <p class="panel-note">build_curves · ICP OIS, SOFR OIS and USD/CLP FX forwards</p>
+          <div class="demo">
+            <pre><code><strong>build_curves</strong>(local + foreign + fx_quotes, market)
+df_icp  = market.<strong>get_df</strong>(usd, pay)
+df_sofr = market.<strong>get_df</strong>(usd, pay, collateral=sofr)</code></pre>
+          </div>
+          <dl class="ticket">
+            <div><dt>USD | ICP DF</dt><dd>0.981016</dd></div>
+            <div><dt>USD | SOFR DF</dt><dd>0.982370</dd></div>
+            <div><dt>Max |PV| error</dt><dd>&lt; 1e-12</dd></div>
+          </dl>
+          <div class="answer"><span>CSA impact on USD 100k</span><strong>+USD 135.46</strong></div>
+          <a class="source" href="{{ pathto('recipes/market') }}">Build a CLP/USD market →</a>
+        </article>
+
+        <!-- Slide 4: G2++ simulated curve vs market (P5 / P95) -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>G2++ curve vs. market</h2>
+            <span class="panel-tag">1Y fwd · 1,024 paths</span>
+          </div>
+          <p class="panel-note">ICP zero rates under Q · market forward, MC mean and P5–P95 fan</p>
+          <div class="panel-chart-box">
+            <div class="panel-chart-legend">
+              <span><i class="lg-swatch is-amber"></i>Market</span>
+              <span><i class="lg-swatch is-mint"></i>MC mean</span>
+              <span><i class="lg-swatch is-band"></i>P5–P95</span>
+            </div>
+            <svg class="panel-chart" viewBox="0 0 360 108" role="img" aria-label="G2++ simulated 1Y forward ICP zero curve showing market forward, Monte Carlo mean, and 5th to 95th percentile band from 6M to 9Y">
+              <line class="grid-line" x1="34" y1="19.6" x2="348" y2="19.6"/>
+              <line class="grid-line" x1="34" y1="53.0" x2="348" y2="53.0"/>
+              <line class="grid-line" x1="34" y1="89.2" x2="348" y2="89.2"/>
+              <text x="29" y="22.6" text-anchor="end">6.0%</text>
+              <text x="29" y="56.0" text-anchor="end">4.8%</text>
+              <text x="29" y="92.2" text-anchor="end">3.5%</text>
+              <polygon fill="rgba(147, 239, 199, 0.16)" stroke="none" points="34.0,22.9 52.5,24.4 89.4,23.1 126.4,21.4 200.2,20.7 274.1,19.5 348.0,18.8 348.0,56.3 274.1,61.0 200.2,67.3 126.4,74.3 89.4,79.0 52.5,83.5 34.0,85.0"/>
+              <polyline fill="none" stroke="rgba(124, 230, 191, 0.55)" stroke-width="1.2" stroke-dasharray="3 3" points="34.0,22.9 52.5,24.4 89.4,23.1 126.4,21.4 200.2,20.7 274.1,19.5 348.0,18.8"/>
+              <polyline fill="none" stroke="rgba(124, 230, 191, 0.55)" stroke-width="1.2" stroke-dasharray="3 3" points="34.0,85.0 52.5,83.5 89.4,79.0 126.4,74.3 200.2,67.3 274.1,61.0 348.0,56.3"/>
+              <polyline fill="none" stroke="#ffbd7f" stroke-width="2.4" points="34.0,53.1 52.5,52.7 89.4,49.8 126.4,47.1 200.2,43.0 274.1,39.3 348.0,36.7"/>
+              <polyline fill="none" stroke="#93efc7" stroke-width="1.7" stroke-dasharray="4 3" points="34.0,52.9 52.5,52.8 89.4,49.8 126.4,47.0 200.2,42.8 274.1,39.0 348.0,36.4"/>
+              <text x="34.0" y="104" text-anchor="middle">6M</text>
+              <text x="89.4" y="104" text-anchor="middle">2Y</text>
+              <text x="200.2" y="104" text-anchor="middle">5Y</text>
+              <text x="348.0" y="104" text-anchor="middle">9Y</text>
+            </svg>
+          </div>
+          <div class="demo demo-compact">
+            <pre><code>paths = MarketSimulator(models).<strong>simulate</strong>(market, grid, <b>1024</b>)</code></pre>
+          </div>
+          <div class="answer"><span>5Y zero · P5 / Mkt / P95</span><strong>4.29% · 5.16% · 5.96%</strong></div>
+          <a class="source" href="{{ pathto('methodology/stochastic-models') }}">Stochastic models &amp; calibration →</a>
+        </article>
+
+        <!-- Slide 5: Swap valuation -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>Swap valuation</h2>
+            <span class="panel-tag">5Y CLP OIS</span>
+          </div>
+          <p class="panel-note">Receive 5.25% fixed vs. ICP · CLP 1 billion notional</p>
+          <div class="demo">
+            <pre><code>mtm  = Calculator.<strong>valuate</strong>(swap, market, Currency.CLP)
+dv01 = Calculator.<strong>get_leg_dv01</strong>(swap, LegSide.RECEIVE,
+                               market, Currency.CLP)</code></pre>
+          </div>
+          <dl class="ticket">
+            <div><dt>Fixed rate</dt><dd>5.2500%</dd></div>
+            <div><dt>5Y par rate</dt><dd>4.9500%</dd></div>
+            <div><dt>Receive DV01</dt><dd>-452,828 / bp</dd></div>
+          </dl>
+          <div class="answer"><span>Mark-to-market</span><strong>CLP 13,341,415</strong></div>
+          <a class="source" href="{{ pathto('methodology/derivatives') }}">Derivative valuation &amp; collateral →</a>
+        </article>
+
+        <!-- Slide 6: Swap EE profile & CVA -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>Swap exposure &amp; CVA</h2>
+            <span class="panel-tag">5Y OIS · 512 paths</span>
+          </div>
+          <p class="panel-note">Uncollateralized EE &amp; PFE 95% vs. bilateral CSA (10d MPOR)</p>
+          <div class="panel-chart-box">
+            <div class="panel-chart-legend">
+              <span><i class="lg-swatch is-amber-dash"></i>PFE 95%</span>
+              <span><i class="lg-swatch is-mint"></i>EE</span>
+              <span><i class="lg-swatch is-ice"></i>EE (CSA)</span>
+            </div>
+            <svg class="panel-chart" viewBox="0 0 360 108" role="img" aria-label="Expected exposure and 95th percentile potential future exposure profile of a 5-year CLP swap with and without a CSA">
+              <line class="grid-line" x1="34" y1="17.0" x2="348" y2="17.0"/>
+              <line class="grid-line" x1="34" y1="54.5" x2="348" y2="54.5"/>
+              <line class="grid-line" x1="34" y1="92.0" x2="348" y2="92.0"/>
+              <text x="29" y="20.0" text-anchor="end">50M</text>
+              <text x="29" y="57.5" text-anchor="end">25M</text>
+              <text x="29" y="95.0" text-anchor="end">0</text>
+              <polygon fill="rgba(147, 239, 199, 0.14)" stroke="none" points="34.0,72.0 49.7,70.2 65.4,68.0 81.1,71.0 96.8,70.1 112.5,72.3 128.2,71.4 143.9,74.5 159.6,73.7 175.3,77.1 191.0,75.7 206.7,77.8 222.4,77.6 238.1,80.8 253.8,80.4 269.5,82.8 285.2,82.5 300.9,85.6 316.6,85.3 332.3,88.5 348.0,88.5 348.0,92.0 34.0,92.0"/>
+              <polyline fill="none" stroke="#ffbd7f" stroke-width="1.8" stroke-dasharray="4 3" points="34.0,72.0 49.7,41.2 65.4,28.9 81.1,30.6 96.8,22.1 112.5,25.8 128.2,17.9 143.9,26.6 159.6,26.7 175.3,33.4 191.0,29.5 206.7,35.2 222.4,36.8 238.1,47.7 253.8,46.7 269.5,55.3 285.2,54.2 300.9,64.9 316.6,63.8 332.3,78.2 348.0,77.7"/>
+              <polyline fill="none" stroke="#93efc7" stroke-width="2.1" points="34.0,72.0 49.7,70.2 65.4,68.0 81.1,71.0 96.8,70.1 112.5,72.3 128.2,71.4 143.9,74.5 159.6,73.7 175.3,77.1 191.0,75.7 206.7,77.8 222.4,77.6 238.1,80.8 253.8,80.4 269.5,82.8 285.2,82.5 300.9,85.6 316.6,85.3 332.3,88.5 348.0,88.5"/>
+              <polyline fill="none" stroke="#e2f6ef" stroke-width="1.8" points="34.0,72.0 49.7,84.9 65.4,85.7 81.1,86.6 96.8,86.7 112.5,87.0 128.2,87.0 143.9,87.7 159.6,87.5 175.3,88.4 191.0,88.1 206.7,88.2 222.4,88.5 238.1,88.6 253.8,88.6 269.5,88.7 285.2,88.6 300.9,89.0 316.6,88.9 332.3,89.5 348.0,89.5"/>
+              <text x="34.0" y="104" text-anchor="middle">0Y</text>
+              <text x="96.8" y="104" text-anchor="middle">1Y</text>
+              <text x="159.6" y="104" text-anchor="middle">2Y</text>
+              <text x="222.4" y="104" text-anchor="middle">3Y</text>
+              <text x="285.2" y="104" text-anchor="middle">4Y</text>
+              <text x="348.0" y="104" text-anchor="middle">5Y</text>
+            </svg>
+          </div>
+          <div class="demo demo-compact">
+            <pre><code>xva = XVACalculator.<strong>calculate</strong>(values, bank, own, paths)</code></pre>
+          </div>
+          <div class="answer"><span>CVA · no CSA → CSA</span><strong>0.60M → 0.18M CLP</strong></div>
+          <a class="source" href="{{ pathto('methodology/simulation-xva') }}">Monte Carlo, exposure &amp; xVA →</a>
+        </article>
+
+        <!-- Slide 7: QuantLib cross-validation -->
+        <article class="panel-slide" aria-hidden="true">
+          <div class="panel-top">
+            <h2>QuantLib parity</h2>
+            <span class="panel-tag">QuantLib 1.44.1</span>
+          </div>
+          <p class="panel-note">Six cross-validation notebooks from day counts to Monte Carlo xVA</p>
+          <table class="panel-bench" aria-label="QuantLib comparison summary">
+            <tbody>
+              <tr><td>Day counts, accrued &amp; intl. bonds</td><td>≤ 5e-12 bps</td></tr>
+              <tr><td>SOFR &amp; ICP dual-curve bootstrap</td><td>&lt; 1e-8 bps</td></tr>
+              <tr><td>OIS, XCCY swaps, FX opt &amp; swaptions</td><td>≤ 1e-12 rel.</td></tr>
+              <tr><td>Hull-White 1F, G2++ &amp; HestonFX</td><td>≤ 2.5e-5 bps</td></tr>
+            </tbody>
+          </table>
+          <div class="answer"><span>Monte Carlo EE &amp; CVA</span><strong>Within MC noise</strong></div>
+          <a class="source" href="{{ pathto('recipes/simulation_xva') }}">Run stochastic &amp; xVA walkthrough →</a>
+        </article>
       </div>
-      <dl class="ticket">
-        <div><dt>Yield</dt><dd>5.1919%</dd></div>
-        <div><dt>Price (% of par)</dt><dd>98.4054</dd></div>
-        <div><dt>Par per 100</dt><dd>101.4729514</dd></div>
-      </dl>
-      <div class="answer"><span>Settlement</span><strong>CLP 379,448,482</strong></div>
-      <a class="source" href="{{ pathto('methodology/chilean-bonds') }}">How TERA determines par →</a>
+
+      <div class="panel-nav">
+        <div class="panel-dots" role="tablist" aria-label="Choose example slide">
+          <button class="panel-dot is-active" type="button" role="tab" aria-selected="true" aria-label="Chilean Treasury bond"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="International bond"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="Multi-curve bootstrap"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="G2++ simulated curve"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="Swap valuation"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="Swap exposure and CVA"></button>
+          <button class="panel-dot" type="button" role="tab" aria-selected="false" aria-label="QuantLib parity"></button>
+        </div>
+        <div class="panel-arrows">
+          <span class="panel-counter" data-ft-counter>1 / 7</span>
+          <button class="panel-arrow" type="button" data-ft-prev aria-label="Previous example">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button class="panel-arrow" type="button" data-ft-next aria-label="Next example">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
     </section>
   </section>
+
   <section class="tasks">
     <div class="section-title">
       <h2>Choose a task</h2>
@@ -65,7 +253,7 @@ cash = btp.<strong>get_amount_value</strong>(settlement, yield_quote)</code></pr
         ('recipes/market','Build a market','Turn swap quotes and FX points into discount and projection curves.', 'M3 3v18h19M6 16Q9 6 14 8T22 3M7 19Q12 11 16 13T22 10'),
         ('recipes/bonds','Price a bond','Compare Chilean settlement with clean and dirty prices on an amortizing note.', 'M4 21V10h16v11M2 10l10-7 10 7M2 21h20M9 13v5M15 13v5'),
         ('recipes/hedging','Hedge USD into CLP','Follow a five-year bond through a currency hedge using 73 market quotes.', 'M3 7h17l-4-4M21 17H4l4 4M3 12h5M16 12h5'),
-        ('recipes/foundations','Fit a curve','Convert rates, interpolate discount factors and fit a Nelson–Siegel–Svensson model.', 'M3 21h18M5 17v-4M10 17V4M15 17V9M20 17V6')
+        ('recipes/simulation_xva','Simulate &amp; xVA','Calibrate short-rate models, run Monte Carlo paths and compute CVA, FVA and KVA.', 'M3 21h18M5 17v-4M10 17V4M15 17V9M20 17V6')
       ] %}
       <a class="card" href="{{ pathto(target) }}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>
@@ -79,8 +267,11 @@ cash = btp.<strong>get_amount_value</strong>(settlement, yield_quote)</code></pr
 <footer class="wrap">
   <span>fintoolsom · v{{ release.split("+")[0] }}</span>
   <a href="{{ pathto('glossary') }}">EN / ES glossary</a>
-  <a href="{{ pathto('api/models') }}">Curve models</a>
+  <a href="{{ pathto('recipes/foundations') }}">Rates &amp; NSS</a>
+  <a href="{{ pathto('api/models') }}">Stochastic models</a>
   <a href="{{ pathto('genindex') }}">Index</a>
 </footer>
+<script src="{{ pathto('_static/home-carousel.js', 1) }}?v={{ asset_v }}" defer></script>
+<script src="{{ pathto('_static/search-palette.js', 1) }}?v={{ asset_v }}" defer></script>
 </body>
 </html>

@@ -17,6 +17,11 @@ Trace a result from contract terms to cash settlement. Each chapter names the me
 - [Rates and cash flows](methodology/rates.md) — Select a preset and check that a change of compounding or day count preserves the value of a payment.
 - [International bonds and risk](methodology/bond-risk.md) — Reconcile clean and dirty prices after amortization. Distinguish coupon spread, discount margin and z-spread, then follow a currency-hedged purchase.
 
+## Stochastic models, Monte Carlo and xVA
+
+- [Stochastic models and calibration](methodology/stochastic-models.md) — Choose short-rate, spread, FX, inflation and SABR models, decompose derived curves and calibrate under physical, risk-neutral or hybrid workflows.
+- [Monte Carlo simulation, exposure and xVA](methodology/simulation-xva.md) — Simulate linked markets under Q or P, value portfolios path by path, apply netting and CSA collateral, and compute CVA, DVA, FVA, MVA, KVA, VaR and stress tests.
+
 For Chilean market terminology, see the [English–Spanish glossary](glossary.md).
 
 ```{toctree}
@@ -28,5 +33,7 @@ methodology/derivatives
 methodology/curves
 methodology/rates
 methodology/bond-risk
+methodology/stochastic-models
+methodology/simulation-xva
 glossary
 ```
