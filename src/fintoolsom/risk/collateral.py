@@ -21,6 +21,7 @@ class CSA:
     calendar: object = None
     collateral_currency: object = None
     collateral_index: object = None
+    reuse_received: bool = True
 
     def __post_init__(self):
         terms = [
@@ -37,6 +38,7 @@ class CSA:
             or not 0 <= self.haircut < 1
             or any(not isinstance(x, int) or x < 0 for x in lags)
             or not self.call_days
+            or not isinstance(self.reuse_received, bool)
             or self.csa_type
             not in {"BILATERAL", "UNILATERAL_POST", "UNILATERAL_RECEIVE", "NONE"}
         ):

@@ -83,9 +83,13 @@ _REQUIRED_TICKERS = {
 
 
 class BloombergHistory:
-    """Downloaded observations with eligible market dates and quote conventions."""
+    """Market history loader with eligible dates and quote conventions.
 
-    def __init__(self, path: str | Path = DATA / "data.csv"):
+    Defaults to ``dev_data/data-fake.csv`` (synthetic/perturbed quotes committed
+    to the repository). Pass ``dev_data/data.csv`` to use a local Bloomberg export.
+    """
+
+    def __init__(self, path: str | Path = DATA / "data-fake.csv"):
         with Path(path).open(encoding="utf-8", newline="") as source:
             self.rows = {
                 date.fromisoformat(row.pop("date")): {
@@ -93,7 +97,7 @@ class BloombergHistory:
                 }
                 for row in csv.DictReader(source)
             }
-        with (DATA / "observations.csv").open(encoding="utf-8", newline="") as source:
+        with (DATA / "uf_spot.csv").open(encoding="utf-8", newline="") as source:
             self.uf = {
                 date.fromisoformat(row["date"]): float(row["uf"])
                 for row in csv.DictReader(source)

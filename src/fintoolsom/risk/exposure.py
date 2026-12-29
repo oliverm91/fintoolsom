@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 import numpy as np
-from ..credit import SurvivalCurve, CreditRating
+from ..credit import DefaultScenarios, SurvivalCurve, CreditRating
+from ..market import Currency
 from .collateral import CSA, CollateralSimulator, CollateralLedger
 
 
@@ -32,7 +33,7 @@ class NettingSet:
 class Counterparty:
     counterparty_id: str
     netting_sets: tuple[NettingSet, ...] = ()
-    survival_curve: SurvivalCurve | None = None
+    survival_curve: SurvivalCurve | DefaultScenarios | None = None
     rating: CreditRating | None = None
 
     def __post_init__(self):
@@ -43,12 +44,17 @@ class Counterparty:
 
 @dataclass
 class ExposureProfile:
+    """Credit close-out and running funding balances, indexed by date and path."""
+
     dates: tuple
     positive: np.ndarray
     negative: np.ndarray
     discounts: np.ndarray
     measure: str
     collateral: tuple[CollateralLedger, ...] = ()
+    funding_positive: np.ndarray | None = None
+    funding_negative: np.ndarray | None = None
+    currency: Currency | None = None
 
     def __post_init__(self):
         self.dates = tuple(self.dates)
@@ -58,15 +64,35 @@ class ExposureProfile:
         if (
             self.measure not in ("P", "Q")
             or self.positive.ndim != 2
+            or self.negative.shape != self.positive.shape
+            or self.discounts.shape != self.positive.shape
             or not self.positive.size
             or len(self.positive) != len(self.dates)
             or any(x >= y for x, y in zip(self.dates, self.dates[1:]))
-            or not np.isfinite([self.positive, self.negative, self.discounts]).all()
+            or not np.isfinite(self.positive).all()
+            or not np.isfinite(self.negative).all()
+            or not np.isfinite(self.discounts).all()
             or np.any(self.positive < 0)
             or np.any(self.negative > 0)
             or np.any(self.discounts <= 0)
         ):
             raise ValueError("Invalid exposure paths")
+        if self.funding_positive is None and self.funding_negative is None:
+            if not self.collateral:
+                self.funding_positive = self.positive
+                self.funding_negative = self.negative
+            return
+        self.funding_positive = np.asarray(self.funding_positive, float)
+        self.funding_negative = np.asarray(self.funding_negative, float)
+        if (
+            self.funding_positive.shape != self.positive.shape
+            or self.funding_negative.shape != self.negative.shape
+            or not np.isfinite(self.funding_positive).all()
+            or not np.isfinite(self.funding_negative).all()
+            or np.any(self.funding_positive < 0)
+            or np.any(self.funding_negative > 0)
+        ):
+            raise ValueError("Invalid funding paths")
 
     @property
     def ee(self):
@@ -120,8 +146,21 @@ class ExposureCalculator:
             sets = (sets,)
         if sets is None:
             sets = (NettingSet(valuation.ids),)
-        positive = np.zeros_like(valuation.discounts)
+        sets = tuple(sets)
+        positive = np.zeros_like(valuation.discounts, dtype=float)
         negative = np.zeros_like(positive)
+        # Without a CSA the funding and close-out balances coincide.
+        has_margin = any(group.csa for group in sets)
+        funding_positive = np.zeros_like(positive) if has_margin else None
+        funding_negative = np.zeros_like(negative) if has_margin else None
+
+        def accumulate(credit, funded):
+            positive[:] += np.maximum(credit, 0.0)
+            negative[:] += np.minimum(credit, 0.0)
+            if has_margin:
+                funding_positive[:] += np.maximum(funded, 0.0)
+                funding_negative[:] += np.minimum(funded, 0.0)
+
         used = set()
         ledgers = []
         id_to_col = {k: i for i, k in enumerate(valuation.ids)}
@@ -135,12 +174,11 @@ class ExposureCalculator:
                 # Accumulate directly column-by-column without copying a 3D slice.
                 for col in cols:
                     m = valuation.mtm[:, :, col]
-                    positive += np.maximum(m, 0.0)
-                    negative += np.minimum(m, 0.0)
+                    accumulate(m, m)
                 continue
 
             # Netting set (or single-trade CSA): collapse into 2D (D, N) directly.
-            net = np.zeros_like(valuation.discounts)
+            net = np.zeros_like(positive)
             for col in cols:
                 net += valuation.mtm[:, :, col]
             if csa:
@@ -185,6 +223,12 @@ class ExposureCalculator:
                     csa, valuation.dates, net, df, fx=fx
                 )
                 ledgers.append(ledger)
+                # Funding uses cash actually transferred, in reporting units.
+                # The MPOR freeze and missed payments apply only at close-out.
+                balance = ledger.balance
+                if not csa.reuse_received:
+                    balance = np.minimum(balance, 0.0)
+                funded = net - balance * fx
                 net = net - ledger.effective
                 if csa.mpor_days:
                     # Include contractual payments missed between default and closeout.
@@ -201,8 +245,9 @@ class ExposureCalculator:
                         net[i] += (
                             cumulative[i] - cumulative[j]
                         ) / valuation.cash_discounts[i]
-            positive += np.maximum(net, 0.0)
-            negative += np.minimum(net, 0.0)
+            else:
+                funded = net
+            accumulate(net, funded)
         if not used:
             raise ValueError("No trades assigned")
         return ExposureProfile(
@@ -212,4 +257,7 @@ class ExposureCalculator:
             valuation.discounts,
             valuation.measure,
             tuple(ledgers),
+            funding_positive,
+            funding_negative,
+            valuation.currency,
         )

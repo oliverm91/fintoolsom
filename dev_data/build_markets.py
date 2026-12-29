@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-import csv
 from datetime import date
 import os
-from pathlib import Path
 import warnings
 
 from dev_data.bloomberg import BloombergHistory
-from dev_data.build_quotes import build_quotes
 from fintoolsom.curve_builder import RedundantQuoteWarning, build_curves
 from fintoolsom.market import (
     Currency,
@@ -22,8 +19,6 @@ from fintoolsom.market import (
 )
 from fintoolsom.rates import PillarCurve, Rate, SOFR_CONVENTION
 from market_checks.build_quotes import ICP, SOFR
-
-OBSERVATIONS = Path(__file__).with_name("observations.csv")
 
 
 def _strip_precalc(curve):
@@ -74,7 +69,7 @@ def build_markets(
     bloomberg: BloombergHistory | None = None,
     dates: tuple[date, ...] | None = None,
 ) -> dict[date, Market]:
-    """Bootstrap historical markets, optionally from Bloomberg and for selected dates.
+    """Bootstrap historical markets from Bloomberg for all or selected dates.
 
     Uses a process pool when ``max_workers != 1`` and multiple dates are built,
     falling back seamlessly to sequential execution if multiprocessing is
@@ -82,43 +77,24 @@ def build_markets(
     :class:`MarketHistory` (which merges daily ICP levels chronologically).
     """
     if bloomberg is None:
-        with OBSERVATIONS.open(encoding="utf-8", newline="") as source:
-            rows = {
-                date.fromisoformat(row["date"]): row for row in csv.DictReader(source)
-            }
-        quotes_by_day = build_quotes()
-        icp_by_day = {day: float(rows[day]["icp_proxy"]) for day in quotes_by_day}
-        items = [
-            (day, quotes_by_day[day])
-            for day in (quotes_by_day if dates is None else dates)
-        ]
-        rows_slim = {
-            day: (
-                float(rows[date.fromisoformat(rows[day]["sofr_input_date"])]["sofr"]),
-                float(rows[day]["usdclp"]),
-                {day: float(rows[day]["uf"])},
-            )
-            for day, _ in items
-        }
-    else:
-        eligible = set(bloomberg.dates)
-        selected = sorted(eligible if dates is None else set(dates))
-        if missing := set(selected) - eligible:
-            raise ValueError(f"Incomplete Bloomberg market dates: {sorted(missing)}")
-        icp_by_day = {
-            day: row["CLICP Index"]
-            for day, row in bloomberg.rows.items()
-            if "CLICP Index" in row
-        }
-        items = [(day, bloomberg.quotes(day)) for day in selected]
-        rows_slim = {
-            day: (
-                bloomberg.rows[day]["SOFRRATE Index"] / 100,
-                bloomberg.rows[day]["USDCLP Curncy"],
-                bloomberg.known_uf(day),
-            )
-            for day in selected
-        }
+        bloomberg = BloombergHistory()
+    selected = bloomberg.dates if dates is None else sorted(set(dates))
+    if missing := set(selected).difference(bloomberg.dates):
+        raise ValueError(f"Incomplete Bloomberg market dates: {sorted(missing)}")
+    icp_by_day = {
+        day: row["CLICP Index"]
+        for day, row in bloomberg.rows.items()
+        if "CLICP Index" in row
+    }
+    items = [(day, bloomberg.quotes(day)) for day in selected]
+    rows_slim = {
+        day: (
+            bloomberg.rows[day]["SOFRRATE Index"] / 100,
+            bloomberg.rows[day]["USDCLP Curncy"],
+            bloomberg.known_uf(day),
+        )
+        for day in selected
+    }
 
     n_workers = (
         min(os.cpu_count() or 1, 8) if max_workers is None else max(1, int(max_workers))

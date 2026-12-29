@@ -7,7 +7,8 @@ stochastic drivers and curve dependencies for a particular application.
 
 ## Historical dynamics with today's curve
 
-Run this example from the repository root with the development history available.
+Run this example from the repository root after preparing the local Bloomberg
+history. [Market data setup](../../../dev_data/README.md#cierres-de-bloomberg)
 
 ```python
 from datetime import timedelta

@@ -1,14 +1,28 @@
 # Histórico para pruebas de calibración
 
-## Cierres de Bloomberg
+<a id="cierres-de-bloomberg"></a>
 
-Descarga el histórico de Bloomberg por separado y guarda el archivo como
-`dev_data/data.csv` antes de ejecutar el notebook o la prueba de calibración.
-El CSV debe tener una columna `date` en formato `AAAA-MM-DD` y una columna por
-ticker con el cierre diario, por ejemplo `USDCLP Curncy`. Puedes guardar los
-mismos datos como `dev_data/data.parquet` para análisis por separado. Git ignora
-ambos archivos. Consulta la [guía de descarga](data_to_get.md) y los
-[tickers que espera el cargador](bloomberg.py).
+## Datos de mercado sintéticos (`data-fake.csv`) y cierres de Bloomberg
+
+El repositorio incluye **`dev_data/data-fake.csv`** (versionado en git), que
+contiene la misma estructura y cantidad de observaciones que la descarga de
+Bloomberg, pero con todas las cotizaciones OTC de Bloomberg (swaps, NDFs,
+basis, forwards UF y superficie de volatilidad FX) **levemente alteradas** de
+forma suave por curva para evitar redistribuir datos propietarios de Bloomberg.
+**No se alteran el dólar (`USDCLP`), la UF (`uf_spot.csv`) ni el índice ICP
+(`CLICP`)**, y las perturbaciones están diseñadas para mantener las
+correlaciones diarias entre factores prácticamente intactas (`|Δρ| < 0.007`).
+
+Los notebooks de `dev_data/`, `quantlib-comparison/` y el cargador
+[`BloombergHistory`](bloomberg.py) leen **`dev_data/data-fake.csv` por defecto**,
+por lo que pueden ejecutarse directamente sin descarga previa.
+
+Si tienes acceso a Bloomberg y quieres usar cierres reales, descarga el
+histórico por separado y guárdalo como `dev_data/data.csv` (o
+`dev_data/data.parquet`; git ignora ambos archivos) y pásalo explícitamente a
+`BloombergHistory("dev_data/data.csv")`. El CSV debe tener una columna `date`
+en formato `AAAA-MM-DD` y una columna por ticker con el cierre diario (`PX_LAST`),
+por ejemplo `USDCLP Curncy`. [Cargador de Bloomberg](bloomberg.py)
 
 La descarga usada en el ejemplo abarcó del 2 de enero de 2020 al 28 de diciembre
 de 2026. Incluyó 1.166 cierres
@@ -31,7 +45,10 @@ y del [ejemplo UF](../tests/integration/test_clf_curve_build.py). Para los NDF
 `CHN` se aplica un divisor de 1 y se conserva el signo de la descarga.
 [El Banco Central identifica la familia CHN como puntos NDF USDCLP.](https://repositoriodigital.bcentral.cl/xmlui/bitstream/handle/20.500.12580/3883/BCCh-sbc-v16-p283_368.pdf?isAllowed=y&sequence=1#page=79)
 
-La UF spot y su histórico diario provienen de `observations.csv`. Se usa la UF
+La serie diaria de UF spot en CLP está en [uf_spot.csv](uf_spot.csv), con niveles
+del 27 de diciembre de 2021 al 26 de diciembre de 2026. [Banco Central de Chile](https://si3.bcentral.cl/Siete/ES/Siete/Cuadro/CAP_TASA_INTERES/MN_CAP_PRECIOS/UF_IVP_DIARIO)
+
+Se usa la UF
 publicada hasta el próximo día 9 y se estima cualquier tramo faltante dentro de
 ese período a partir de su variación observada. Los cubos de swaptions ICP y SOFR
 y la superficie de caps/floors SOFR siguen siendo sintéticos. Para CVA/DVA se
@@ -48,29 +65,29 @@ quotes = bloomberg.quotes(close)
 market = build_markets(bloomberg=bloomberg, dates=(close,))[close]
 ```
 
-## Histórico de referencia
+Para cargar todos los cierres, usa `build_quotes()` para obtener las
+cotizaciones o `build_markets()` para construir las curvas.
 
-`quotes.zip` contiene 1.244 cierres hábiles de Chile entre el 27 de diciembre de 2021 y el 24 de diciembre de 2026. Cada archivo `AAAA-MM-DD.json` tiene las 73 cotizaciones y las convenciones de [la plantilla](../market_checks/quotes.json). Para cargar todo el histórico en orden cronológico desde la raíz del repositorio, usa [build_quotes](build_quotes.py).
+## xVA de 500 derivados y 10 clientes
 
-```python
-from datetime import date
-from dev_data.build_quotes import build_quotes
+[xva_portfolio.ipynb](xva_portfolio.ipynb) incluye los resultados de una ejecución.
+Para recalcularlos, usa `data-fake.csv` (incluido en el repositorio) o reemplázalo
+por tu descarga local `data.csv` junto con `uf_spot.csv`, ejecuta `uv sync --group docs` en la raíz, elige el kernel de `.venv` y ejecuta
+todas las celdas. El notebook usa los últimos 504 cierres disponibles y
+1.024 trayectorias bajo Q con semilla 42.
 
-history = build_quotes()
-quotes = history[date(2024, 7, 8)]
-```
+El [generador de contratos](xva_trades.py) pacta a valor par 240 forwards
+USDCLP, 60 NDF UFCLP, 80 OIS ICP, 40 OIS SOFR, 40 swaps de basis USD–CLP
+y 40 UF–ICP. Cada cliente tiene un conjunto de neteo con CSA y otro sin CSA,
+de 25 contratos cada uno. Cinco clientes tienen curvas CDS sintéticas y cinco
+usan clasificaciones de la escala S&P. La matriz de transición y las primas
+que aproximan las intensidades bajo Q son ilustrativas.
 
-[build_markets](build_markets.py) carga el histórico una vez con `build_quotes()` y ejecuta `build_curves()` por fecha para construir las curvas ICP, SOFR y USD bajo ICP. Cada mercado incluye los niveles ICP hasta su fecha, el fixing SOFR usado y las paridades USDCLP y UFCLP del día.
-
-```python
-from datetime import date
-from dev_data.build_markets import build_markets
-
-markets = build_markets()
-market = markets[date(2024, 7, 8)]
-```
-
-`observations.csv` cubre los 1.826 días corridos del 27 de diciembre de 2021 al 26 de diciembre de 2026. Las filas con `usdclp` tienen JSON. Las tasas se expresan en decimales y las celdas vacías indican datos ausentes. Las fechas corresponden a la vigencia de las observaciones. Para un backtest con información disponible en tiempo real se requieren además las fechas de publicación.
+La sección 4 muestra los 500 valores limpios en [tablas desplegables](xva_tables.py).
+La sección 6 desglosa CVA, DVA, FVA, MVA y KVA por acuerdo, cliente y cartera.
+La sección 7 compara un swap ICP de un cliente BBB con y sin CSA y mide su
+aporte incremental. Los perfiles de margen inicial y capital son supuestos
+del ejercicio y se pueden modificar en `costs_for`.
 
 ## Valorización de cartera y paso del tiempo
 
@@ -139,31 +156,9 @@ Las curvas históricas de UF se obtienen con el mismo bootstrap del notebook.
 La dispersión del IPC mensual desestacionalizado aproxima la volatilidad de
 las sorpresas de inflación.
 
-## Origen de los datos de referencia
-
-| Columnas del CSV | Fuente y uso |
-|---|---|
-| `usdclp`, `uf` | CLP por USD y CLP por UF. Se usó el dólar observado como aproximación al spot. [Dólar observado](https://si3.bcentral.cl/Siete/ES/Siete/Cuadro/CAP_TIPO_CAMBIO/MN_TIPO_CAMBIO4/DOLAR_OBS_ADO) · [UF](https://si3.bcentral.cl/Siete/ES/Siete/Cuadro/CAP_TASA_INTERES/MN_CAP_PRECIOS/UF_IVP_DIARIO) |
-| `tpm`, `tib` | Política monetaria e interbancaria promedio a un día. [Banco Central de Chile](https://si3.bcentral.cl/Siete/ES/Siete/Cuadro/CAP_TASA_INTERES/MN_TASA_INTERES_09/EM_OMA_30) |
-| `icp_proxy` | Índice reconstruido en base 100.000. Capitaliza la TIB del hábil anterior por días corridos sobre 360. En las 293 fechas con TIB ausente se utilizó la TPM para ese devengo. |
-| `spc_clp_*`, `spc_uf_*` | Swaps promedio cámara en pesos y UF. Las tasas en UF quedan como referencia adicional. La serie UF 20Y tiene un dato ausente el 03-08-2026 y un cero de origen el 21-10-2026. [Banco Central de Chile](https://si3.bcentral.cl/Siete/ES/Siete/Cuadro/CAP_TASA_INTERES/MN_TASA_INTERES_09/TI__TPM4) |
-| `sofr`, `dgs*` | SOFR efectiva y tasas del Tesoro de EE. UU. a plazos constantes. El sufijo `mo` indica meses y los demás plazos están en años. [SOFR](https://fred.stlouisfed.org/series/SOFR) · [Treasuries](https://fred.stlouisfed.org/series/DGS2) |
-| `sofr_input_date`, `ust_input_date` | Fecha de la fila usada para cada cierre. Se tomó la última disponible hasta ese día en 43 cierres para SOFR y 44 para Treasuries. |
-
-## Construcción de las cotizaciones de referencia
-
-| Grupo del JSON | Construcción |
-|---|---|
-| CLP Fix-ICP | 2Y, 3Y, 4Y, 5Y y 10Y provienen de los SPC en pesos. Se multiplicaron por 360/365 para adaptar la base publicada a Act/360. Los otros 12 plazos son sintéticos, interpolados con PCHIP a partir de la TPM y los SPC, con variación persistente en 1Y y 20Y. |
-| USD Fix-SOFR | Los 29 swaps son sintéticos. La SOFR efectiva ancla el tramo corto. La forma sigue los Treasuries con un diferencial por plazo y un factor común de reversión a la media. |
-| USDCLP Forward Points | Los 9 valores son puntos en CLP por USD calculados por paridad con las curvas ICP y USD bajo ICP. Esta última parte de SOFR y añade un basis de dos factores. El factor corto incorpora innovaciones del dólar observado. |
-| USDCLP XCCY Basis ICP/SOFR | Los 18 spreads de la pata pagadora se calcularon a la par con las curvas anteriores y se expresan en puntos base. |
-
-Los factores sintéticos usan la semilla 20261227. El constructor emite `RedundantQuoteWarning` por cinco XCCY de hasta 1Y cuyos pilares ya cubren los forwards. `build_markets()` filtra ese aviso para evitar 1.244 repeticiones. Se verificó el valor presente de los 73 instrumentos de cada cierre, incluidos esos cinco.
-
 ## Cargar cotizaciones por instrumento y plazo
 
-[quote_conventions.json](quote_conventions.json) contiene las 73 combinaciones de instrumento y plazo del histórico. Cada entrada tiene las convenciones comunes en `group_defaults` y los campos específicos de cada plazo en `by_tenor`. Usa la clave exacta del plazo, por ejemplo `12M` para SOFR y `1Y` para ICP.
+[quote_conventions.json](quote_conventions.json) contiene 73 combinaciones de instrumento y plazo de la plantilla de mercado. Cada entrada tiene las convenciones comunes en `group_defaults` y los campos específicos de cada plazo en `by_tenor`. Usa la clave exacta del plazo, por ejemplo `12M` para SOFR y `1Y` para ICP.
 
 | Instrumento | Plazos | Campo del valor (`value_path`) | Unidad de entrada (`value_unit`) |
 |---|---:|---|---|
@@ -207,38 +202,4 @@ with TemporaryDirectory() as tmp:
     path = Path(tmp) / "quotes.json"
     path.write_text(json.dumps(list(groups.values())))
     quotes = build_quotes(date(2024, 7, 8), path)
-```
-
-## Cargar un cierre desde la raíz del repositorio
-
-```python
-import csv
-from datetime import date
-from tempfile import TemporaryDirectory
-from zipfile import ZipFile
-
-from market_checks.build_quotes import ICP, SOFR, build_quotes
-from fintoolsom.curve_builder import build_curves
-from fintoolsom.market import (
-    Currency, CurrencyPair, FX_Rate, Market, OvernightInterestPriceHistory, OvernightRateHistory,
-)
-from fintoolsom.rates import Rate, SOFR_CONVENTION
-
-with open("dev_data/observations.csv", encoding="utf-8") as source:
-    rows = {date.fromisoformat(r["date"]): r for r in csv.DictReader(source)}
-
-t = date(2024, 7, 8)
-with ZipFile("dev_data/quotes.zip") as archive, TemporaryDirectory() as tmp:
-    quotes = build_quotes(t, archive.extract(f"{t}.json", tmp))
-
-row = rows[t]
-sofr_date = date.fromisoformat(row["sofr_input_date"])
-sofr = Rate(SOFR_CONVENTION, float(rows[sofr_date]["sofr"]))
-levels = {d: float(r["icp_proxy"]) for d, r in rows.items() if d <= t and r["icp_proxy"]}
-market = Market(t, risk_free_index=ICP)
-market.add_index(OvernightInterestPriceHistory(ICP, levels))
-market.add_index(OvernightRateHistory(SOFR, {t: sofr}))
-market.add_fx_rate(t, FX_Rate(CurrencyPair(Currency.USD, Currency.CLP), float(row["usdclp"])))
-market.add_fx_rate(t, FX_Rate(CurrencyPair(Currency.CLF, Currency.CLP), float(row["uf"])))
-build_curves(quotes, market)
 ```

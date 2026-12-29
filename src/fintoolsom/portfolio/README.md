@@ -177,9 +177,10 @@ shocks apply to the independent curve or spread before reconstructing children.
   days. The ledger tracks pending calls, settlement, remuneration, haircuts,
   rounding and independent amount. MPOR freezes the earlier settled balance
   and includes missed contractual flows through closeout.
-- CVA and DVA are positive loss and benefit amounts. The net adjustment is
-  `dva - cva`. Bilateral weights use competing conditionally independent
-  default clocks with constant intensities within each grid interval.
+- CVA and DVA are positive loss and benefit amounts. The bilateral credit
+  adjustment is `bcva = dva - cva`. Bilateral weights use competing
+  conditionally independent default clocks with constant intensities within
+  each grid interval.
   Exposures are discounted path by path and integrated by trapezoids.
   Mixed P/Q inputs require `allow_mixed=True`. Use conditional survival paths
   from `wrong_way_risk` for a lagged, log-linear score whose hazard scale is
@@ -187,6 +188,129 @@ shocks apply to the independent curve or spread before reconstructing children.
   `XVACalculator.incremental(values, bank, trade_id, own, simulation=paths)`
   reprices exposure with and without the selected trade, including its effect
   on margin calls. The incremental loss may be negative for an offsetting trade.
+
+## Funding, margin and capital
+
+`XVACalculator.calculate` accepts a derivative, a position, a portfolio,
+scenario values or an exposure profile. The following example uses the
+objects from [Valuation](#valuation). The amounts and rates are illustrative.
+
+```python
+from fintoolsom.risk import XVACosts
+
+costs = XVACosts(
+    borrowing_spread=0.012, lending_spread=0.003,
+    initial_margin=500_000, margin_spread=0.009,
+    capital=800_000, cost_of_capital=0.10,
+)
+result = XVACalculator.calculate(book, bank, own, simulation=paths, costs=costs)
+adjusted_pv = marks.sum() + result.total
+print(result.cva, result.dva, result.fva, result.mva, result.kva)
+
+# Price one derivative under its own CSA, with standalone balances.
+single_costs = XVACosts(
+    borrowing_spread=0.012, lending_spread=0.003,
+    initial_margin=15_000, margin_spread=0.009,
+    capital=25_000, cost_of_capital=0.10,
+)
+single = XVACalculator.calculate(
+    trades[0], bank, own, simulation=paths, trade_id=book.ids[0], costs=single_costs
+)
+# Reuse the scenario cube and select the same trade by ID.
+selected = XVACalculator.calculate(
+    values, bank, own, simulation=paths, trade_id=book.ids[0], costs=single_costs
+)
+```
+
+Use the full simulation grid up to maturity for lifetime xVA. The example
+above uses the one-year reporting horizon set by `cuts`. Omit `cuts` when
+building the grid to include all contract dates. Add intermediate dates to
+resolve changes in exposure, collateral, rates and balances.
+
+Passing a `Portfolio` directly lets the calculator sum marks and flows within
+each close-out netting set during valuation. Gross trades stay separate, as
+does the selected trade for an incremental calculation. When you already
+have a `ScenarioValuation`, reuse it to avoid repricing the contracts.
+
+| Component | Annual cost or benefit on each path |
+| --- | --- |
+| FCA | Positive funding need times `borrowing_spread` |
+| FBA | Magnitude of negative funding need times `lending_spread` |
+| MVA | Posted segregated initial margin times `margin_spread` |
+| KVA | Outstanding capital times its net annual `cost_of_capital` |
+
+The signed funding adjustment is `fva = fba - fca`. Both MVA and KVA enter
+as charges, so `total = dva - cva + fva - mva - kva`. The `*_steps` arrays
+give the discounted contribution of each interval. The model adds running
+costs to clean marks without feeding adjustments back into funding needs.
+
+- Funding starts from the clean MTM of each close-out netting set, or each
+  trade in a gross set. Subtract settled reusable collateral received and add
+  settled collateral posted, converted at path FX. With `CSA(reuse_received=False)`,
+  receipts cannot fund the position. Unsettled calls and the MPOR close-out
+  freeze do not change the cash already available. Without a CSA, funding
+  uses the clean MTM directly.
+- Supply annual decimal spreads over the reporting cash account. Choose
+  spreads consistent with the credit adjustment to avoid charging for the
+  same default risk twice. Lending and margin spreads default to the borrowing
+  spread. Set `lending_spread=0.0` to disable the benefit. A deterministic
+  `Curve` represents the spread alone, converted to continuous forwards.
+  A simulated `CurveKey` represents an all-in account such as ICP plus a
+  stochastic spread. Pass the matching `simulation` to extract the realized
+  spread over the reporting account.
+- Supply nonnegative balances in reporting currency for the selected trades.
+  The caller determines IM and economic or regulatory capital. Exclude amounts
+  already funded through the CSA ledger. IM here is a funding input only.
+  It does not reduce credit exposure. A scalar balance lasts the full grid,
+  so supply a runoff profile when the trade matures earlier.
+- Rates and balances accept scalars, vectors by date or interval, or matrices
+  with paths as columns. With `D` dates, the first `D - 1` rows apply from
+  each opening date after settlement. The calculator integrates over Act/365
+  with log-linear discount factors and joint survival until first default,
+  then averages across paths. Omitted default curves imply survival one for
+  that party. A deterministic exposure profile can use a single path.
+- `initial_margin` and `capital` also accept functions of the exposure profile.
+  For regulatory or internal methodologies that inspect contracts, ratings, or
+  cross-counterparty netting (such as SA-CCR, FRTB tenor bands, or BA-CVA),
+  subclass one or more abstract models from `fintoolsom.risk`:
+  - `InstrumentCapitalModel.capital(ctx: InstrumentCapitalContext)` runs per
+    trade and sums additively (`survival = "joint"` by default).
+  - `CounterpartyCapitalModel.capital(ctx: CounterpartyCapitalContext)` runs
+    per counterparty with its `netting_sets`, `positions`, `exposure`, and
+    `valuation` (`survival = "joint"` by default).
+  - `PortfolioCapitalModel.capital(ctx: PortfolioCapitalContext)` runs once
+    across the full book with all counterparties and `exposures`
+    (`survival = "own"` by default; override `survival = "none"` for pure
+    risk-free discounting).
+  Pass a single model or a sequence of models in `XVACosts(capital=..., cost_of_capital=...)`,
+  or supply portfolio-level capital separately via `portfolio_costs=...` when
+  using per-counterparty cost mappings. Inspect per-model totals in
+  `result.kva_by_model` and `result.kva_steps_by_model`. When reusing a
+  precomputed `ScenarioValuation`, pass `positions=book` so capital models can
+  inspect individual contracts.
+- `XVACalculator.incremental(values, bank, book.ids[0], own, costs=costs, simulation=paths)`
+  subtracts the result without the trade from the full result. It accepts
+  either a single `Counterparty` or a full sequence of counterparties (so
+  `PortfolioCapitalModel` captures cross-counterparty hedging effects). It
+  recomputes collateral and re-evaluates dynamic capital models on each
+  nonempty book. Fixed balances apply to both books unless you supply separate
+  `before_costs` / `before_portfolio_costs`.
+
+For multiple counterparties, assign each trade to exactly one counterparty.
+Pass a list of counterparties and a cost mapping keyed by counterparty ID.
+Shared `XVACosts` apply separately to each counterparty. Results sum across
+counterparties without cross-netting.
+
+```python
+report = XVACalculator.portfolio(
+    values, [bank], own, simulation=paths, costs={bank.counterparty_id: costs}
+)
+print(report.total, report.by_counterparty[bank.counterparty_id].total)
+```
+
+For background on the running costs, see [Green and Kenyon on initial
+margin](https://arxiv.org/abs/1405.0508) and [Green, Kenyon and Dennis
+on capital](https://arxiv.org/abs/1405.0515).
 
 ## FX and volatility surfaces
 
