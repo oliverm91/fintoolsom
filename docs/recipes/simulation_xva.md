@@ -8,7 +8,7 @@ kernelspec:
 
 # Stochastic models, Monte Carlo and xVA
 
-Take a CLP/USD market from static curves to correlated Monte Carlo scenarios, exposure profiles and bilateral xVA. Calibrate a short-rate model to a rate option, simulate a linked rate and FX `ModelSet`, value a two-trade book path by path, and compare uncollateralized and CSA-collateralized CVA, DVA, FVA, MVA and KVA.
+Take a CLP/USD market from static curves to correlated Monte Carlo scenarios, exposure profiles and bilateral xVA. Calibrate a short-rate model to a rate option, simulate a linked rate and FX `ModelSet`, value a two-trade book path by path, and compare credit and funding adjustments across agreements. Then allow the posting party to choose cash or a bond and measure CollVA.
 
 Run the cells in order. <a class="ft-download" download href="../_static/notebooks/simulation_xva.ipynb">Download notebook ↓</a>
 
@@ -214,7 +214,7 @@ assert exp_csa.epe[-1] < exp_no_csa.epe[-1]
 assert xva_csa.cva < xva_no_csa.cva
 assert isclose(
     xva_csa.total,
-    xva_csa.dva - xva_csa.cva + xva_csa.fva - xva_csa.mva - xva_csa.kva,
+    xva_csa.dva - xva_csa.cva + xva_csa.fva + xva_csa.collva - xva_csa.mva - xva_csa.kva,
     rel_tol=1e-12,
 )
 print(f"Horizon EPE   no CSA: {exp_no_csa.epe[-1]:>12,.0f}   CSA: {exp_csa.epe[-1]:>12,.0f} CLP")
@@ -223,6 +223,49 @@ print(f"CVA   no CSA: {xva_no_csa.cva:>12,.0f}   CSA: {xva_csa.cva:>12,.0f} CLP"
 print(f"DVA   {xva_csa.dva:>10,.0f}   FVA {xva_csa.fva:>10,.0f}   MVA {xva_csa.mva:>10,.0f}   KVA {xva_csa.kva:>10,.0f}")
 print(f"Total xVA (CSA): {xva_csa.total:>12,.0f} CLP   Incremental fwd_1y: {inc_fwd.total:>10,.0f} CLP")
 ```
+
+## Compare cash and bond collateral
+
+Keep the CLP thresholds and minimum transfer amounts from the previous example. Let the poster choose among CLP cash, USD cash and a four-year USD zero-coupon bond. The CSA recognizes 92% of the bond's dirty value. If we receive the bond, its 3% repo haircut lets us raise 97% of that value. We assume a flat repo rate of 3.6% and use the borrowing spread when ranking the alternatives.
+
+Build one grid and revalue the book once for both agreements. `FULL` permits replacing the entire balance at a call. `INCREMENTAL_ONLY` keeps existing positions and chooses the cheapest asset for each top-up. This example uses a common CLP reporting currency for margin terms.
+
+```{code-cell} python
+from dataclasses import replace
+from fintoolsom.fixedIncome import Coupon, Coupons, InternationalBond
+from fintoolsom.risk import EligibleBondCollateral, EligibleCollateral
+
+redemption = Coupon(100, 0, 100, t, date(2030, 11, 6), SOFR_CONVENTION)
+bond = InternationalBond(Coupons([redemption]), "usd", 100_000)
+security = EligibleBondCollateral(bond, haircut=0.08, repo_rate=0.036, repo_haircut=0.03)
+full = replace(
+    csa,
+    eligible_collateral=(EligibleCollateral(clp, icp), EligibleCollateral(usd, sofr), security),
+    ctd_funding_spread=costs.borrowing_spread,
+    substitution_mode="FULL",
+)
+top_ups = replace(full, substitution_mode="INCREMENTAL_ONLY")
+margin_grid = SimulationGrid.from_portfolio(book, t, agreements=[full, top_ups])
+margin_paths = MarketSimulator(models).simulate(market, margin_grid, 256, measure="Q", seed=42)
+margin_marks = book.valuate_scenarios(margin_paths, clp)
+np.testing.assert_allclose(margin_marks.mtm[0, 0], marks)
+
+print(f"{'Substitution':<20} {'FCA':>12} {'FBA':>12} {'FVA':>12} {'CollVA':>12}  (CLP)")
+for terms in (full, top_ups):
+    group = NettingSet(book.ids, close_out_netting=True, csa=terms)
+    profile = ExposureCalculator.calculate(margin_marks, group, simulation=margin_paths)
+    ledger = profile.collateral[0]
+    np.testing.assert_allclose(ledger.asset_values.sum(axis=2), ledger.balance, atol=1e-8)
+    result = XVACalculator.calculate(profile, cpty_credit, own_credit, costs=costs)
+    assert isclose(result.fva, result.fba - result.fca, abs_tol=1e-8)
+    assert isclose(result.total, result.bcva + result.fva + result.collva - result.mva - result.kva)
+    print(f"{terms.substitution_mode:<20} {result.fca:>12,.0f} {result.fba:>12,.0f}"
+          f" {result.fva:>12,.0f} {result.collva:>12,.0f}")
+```
+
+FVA measures the funding cost or benefit of the remaining cash requirement. CollVA measures the difference between the collateral carry in the clean prices and the carry on settled margin. The example already includes both in `result.total`. To inspect an exchange with a zero net call, read `ledger.asset_calls` in eligibility order. The first two columns are cash amounts in CLP and USD, and the last is USD face.
+
+See the [collateral methodology](../methodology/simulation-xva.md#collva-and-cheapest-to-deliver-collateral) for return assumptions and the [QuantLib comparison notebook](https://github.com/oliverm91/fintoolsom/blob/main/quantlib-comparison/06_montecarlo_valuation_scenarios.ipynb) for a separate FVA check across 12 CSA scenarios.
 
 ## Stress test the book through the model graph
 

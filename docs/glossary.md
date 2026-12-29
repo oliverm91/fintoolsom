@@ -10,7 +10,10 @@ The Spanish terms follow Chilean fixed-income usage. A term's meaning can depend
 | BTP / BTU | Bono de Tesorería en pesos / en UF | Chilean Treasury securities |
 | Cash flow | Flujo de caja | Interest plus principal for a bond |
 | Clean price | Precio limpio | Excludes accrued interest |
-| Collateral | Colateral / garantía | Determines the discounting basis |
+| Collateral | Colateral / garantía | Cash or securities posted to cover exposure |
+| CollVA | Ajuste por colateral | Difference between the collateral carry in the clean price and the carry on settled margin |
+| CSA | Anexo de garantías | Agreement specifying eligible assets and margin rules |
+| CTD | Colateral más barato de entregar | Eligible asset with the lowest projected cost per unit of cover |
 | CVA / DVA | Ajuste por valuación de crédito / débito | Expected counterparty / own default adjustment |
 | Day count | Convención de conteo de días | Rule for measuring accrual time |
 | Dirty price | Precio sucio | Includes accrued interest |
@@ -18,15 +21,19 @@ The Spanish terms follow Chilean fixed-income usage. A term's meaning can depend
 | Discount margin | Margen de descuento | Spread applied in discounting a note |
 | EE / PFE | Exposición esperada / exposición futura potencial | Mean / quantile of positive counterparty exposure |
 | Fixing | Fijación | Observed value on a contractual date |
+| FCA / FBA | Costo / beneficio de fondeo | Funding cost and benefit. Signed FVA equals FBA less FCA. |
 | FVA / MVA / KVA | Ajustes por fondeo, margen y capital | Running funding, initial margin and capital costs |
+| Haircut | Descuento de garantía | Fraction of market value excluded when calculating collateral cover or repo proceeds |
 | ICP | Índice de Cámara Promedio | Overnight accumulation index in CLP |
 | Issue rate (TERA) | Tasa efectiva de emisión anual | Used for Chilean par value |
 | MPOR | Período de riesgo de margen | Close-out lag during which collateral is frozen |
+| MTA | Monto mínimo de transferencia | Smallest transfer that triggers a margin payment |
 | Outstanding balance | Saldo insoluto | Principal still owed |
 | Par value | Valor par | Reference for Chilean price quotes |
 | Present value (PV) | Valor presente (VP) | Discounted remaining payments |
 | Settlement | Liquidación | Date of the exchange of funds |
 | SOFR | Tasa de financiamiento garantizado a un día | USD overnight rate |
+| Threshold | Umbral | Exposure that may remain unsecured under a CSA |
 | UF / CLF | Unidad de Fomento | Indexed unit settled in pesos |
 | Yield to maturity | Tasa interna de retorno (TIR) | Rate matching PV to the purchase price |
 | Z-spread | Spread sobre la curva cero | Constant zero-rate shift matching a price |

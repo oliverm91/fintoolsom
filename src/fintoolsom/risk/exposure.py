@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 from ..credit import DefaultScenarios, SurvivalCurve, CreditRating
 from ..market import Currency
+from .collva import _account, _spots, collateral_margin
 from .collateral import CSA, CollateralSimulator, CollateralLedger
 
 
@@ -137,6 +138,27 @@ class ExposureProfile:
         return np.quantile(self.positive, q, axis=1)
 
 
+def _single_margin(csa, valuation, net, simulation):
+    df = valuation.cash_discounts
+    fx = 1.0
+    ccy = csa.collateral_currency or valuation.currency
+    if csa.collateral_index is not None or ccy != valuation.currency:
+        if (
+            simulation is None
+            or (simulation.initial_market.t, *simulation.dates) != valuation.dates
+            or simulation.n_paths != net.shape[1]
+        ):
+            raise ValueError("Supply matching simulation for CSA currency/index")
+        funding = simulation.initial_market.risk_free_index
+        key = csa.collateral_index or (funding if funding.currency == ccy else ccy)
+        if getattr(key, "currency", ccy) != ccy:
+            raise ValueError("CSA index currency mismatch")
+        df = _account(simulation, key)
+        fx = _spots(simulation, ccy) / _spots(simulation, valuation.currency)
+    ledger = CollateralSimulator.simulate(csa, valuation.dates, net, df, fx=fx)
+    return ledger, ledger.balance * fx
+
+
 class ExposureCalculator:
     @staticmethod
     def calculate(valuation, sets=None, *, simulation=None):
@@ -182,53 +204,18 @@ class ExposureCalculator:
             for col in cols:
                 net += valuation.mtm[:, :, col]
             if csa:
-                df = valuation.cash_discounts
-                fx = 1.0
-                ccy = csa.collateral_currency or valuation.currency
-                if csa.collateral_index is not None or ccy != valuation.currency:
-                    if (
-                        simulation is None
-                        or (simulation.initial_market.t, *simulation.dates)
-                        != valuation.dates
-                        or simulation.n_paths != net.shape[1]
-                    ):
-                        raise ValueError(
-                            "Supply matching simulation for CSA currency/index"
-                        )
-                    from ..market import CurrencyPair
-
-                    funding = simulation.initial_market.risk_free_index
-                    key = csa.collateral_index or (
-                        funding if funding.currency == ccy else ccy
+                if csa.eligible_collateral:
+                    ledger, balance = collateral_margin(
+                        csa, valuation, cols, net, simulation
                     )
-                    if getattr(key, "currency", ccy) != ccy:
-                        raise ValueError("CSA index currency mismatch")
-                    df = np.vstack(
-                        [np.ones(net.shape[1])]
-                        + [simulation.discounts[key][d] for d in simulation.dates]
-                    )
-
-                    def spots(currency):
-                        if currency == funding.currency:
-                            return np.ones_like(df)
-                        pair = CurrencyPair(currency, funding.currency)
-                        initial = simulation.initial_market.get_cash_fx_rate(pair).value
-                        return np.vstack(
-                            [np.full(net.shape[1], initial)]
-                            + [simulation.cash_fx[pair][d] for d in simulation.dates]
-                        )
-
-                    fx = spots(ccy) / spots(valuation.currency)
-                ledger = CollateralSimulator.simulate(
-                    csa, valuation.dates, net, df, fx=fx
-                )
+                else:
+                    ledger, balance = _single_margin(csa, valuation, net, simulation)
                 ledgers.append(ledger)
-                # Funding uses cash actually transferred, in reporting units.
+                # Funding uses settled, monetizable value in reporting units.
                 # The MPOR freeze and missed payments apply only at close-out.
-                balance = ledger.balance
                 if not csa.reuse_received:
                     balance = np.minimum(balance, 0.0)
-                funded = net - balance * fx
+                funded = net - balance
                 net = net - ledger.effective
                 if csa.mpor_days:
                     # Include contractual payments missed between default and closeout.

@@ -8,6 +8,7 @@ from scipy.special import exprel
 
 from ..credit import DefaultScenarios, SurvivalCurve
 from ..portfolio import BondPosition, Portfolio, Position, ScenarioValuation
+from ..rates import DAY_BASE
 from .capital import (
     CounterpartyCapitalContext,
     CounterpartyCapitalModel,
@@ -17,7 +18,7 @@ from .capital import (
     PortfolioCapitalModel,
 )
 from .exposure import Counterparty, ExposureCalculator, ExposureProfile, NettingSet
-from .funding import XVACosts, integrate_capital
+from .funding import XVACosts, _time_weight, integrate_capital
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,16 @@ class XVAResult:
     kva_steps: np.ndarray | None = None
     by_counterparty: dict[str, "XVAResult"] | None = None
     kva_steps_by_model: dict[str, np.ndarray] | None = None
+    collva_steps: np.ndarray | None = None
 
     def __post_init__(self):
-        for name in ("fca_steps", "fba_steps", "mva_steps", "kva_steps"):
+        for name in (
+            "fca_steps",
+            "fba_steps",
+            "mva_steps",
+            "kva_steps",
+            "collva_steps",
+        ):
             if getattr(self, name) is None:
                 object.__setattr__(self, name, np.zeros_like(self.cva_steps))
 
@@ -63,6 +71,11 @@ class XVAResult:
         return self.fba_steps - self.fca_steps
 
     @property
+    def collva(self):
+        """Signed collateral adjustment relative to clean discounting."""
+        return float(self.collva_steps.sum())
+
+    @property
     def mva(self):
         return float(self.mva_steps.sum())
 
@@ -82,7 +95,7 @@ class XVAResult:
     @property
     def total(self):
         """Signed adjustment to clean value, with MVA and KVA quoted as costs."""
-        return self.bcva + self.fva - self.mva - self.kva
+        return self.bcva + self.fva + self.collva - self.mva - self.kva
 
     @property
     def total_steps(self):
@@ -90,6 +103,7 @@ class XVAResult:
             self.dva_steps
             - self.cva_steps
             + self.fva_steps
+            + self.collva_steps
             - self.mva_steps
             - self.kva_steps
         )
@@ -158,6 +172,7 @@ def _combine(results, *, subtract=False, by_counterparty=None):
         combine("kva_steps"),
         by_counterparty,
         _combine_model_steps(results, subtract=subtract),
+        combine("collva_steps"),
     )
 
 
@@ -232,7 +247,8 @@ def _valuation(book, simulation, currency, sets, *, separate=None, collapse=True
     if not sets:
         return book.valuate_scenarios(simulation, currency), sets
 
-    if not collapse:
+    # Clean collateral carry is trade-specific even inside a close-out set.
+    if not collapse or any(g.csa and g.csa.eligible_collateral for g in sets):
         needed = set()
         for group in sets:
             for k in group.trade_ids:
@@ -566,9 +582,15 @@ def _calculate_from_exposure(
         raise TypeError("Supply XVACosts for the selected trades")
     if isinstance(own, Counterparty) and own.survival_curve is None:
         raise ValueError("Supply an explicit own default curve")
+    carry = [
+        ledger.collva_rate
+        for ledger in exposure.collateral
+        if ledger.collva_rate is not None
+    ]
     if (
         not allow_empty
         and costs is None
+        and not carry
         and (
             counterparty is None
             or isinstance(counterparty, Counterparty)
@@ -592,6 +614,13 @@ def _calculate_from_exposure(
     # Exact competing-clock weights under constant within-interval intensities.
     h = hc + ho
     joint = sc * so
+    collva = None
+    if carry:
+        if set(measures) != {"Q"}:
+            raise ValueError("CollVA requires Q paths and credit curves")
+        dt = np.diff([d.toordinal() for d in exposure.dates])[:, None] / DAY_BASE
+        weight = _time_weight(dt, exposure.discounts, h, joint)
+        collva = sum((weight * rate).mean(axis=1) for rate in carry)
     common = joint[:-1] * exprel(-h)
     c = (pos * hc * common).mean(axis=1)
     d = (neg * ho * common).mean(axis=1)
@@ -633,6 +662,7 @@ def _calculate_from_exposure(
         mva,
         kva,
         kva_steps_by_model=kva_by_model,
+        collva_steps=collva,
     )
 
 
@@ -653,6 +683,9 @@ def _drop_trade(values: ScenarioValuation, trade_id: str) -> ScenarioValuation:
         values.cash - dropped_cash,
         values.discounts,
         values.cash_discounts,
+        None
+        if values.collateral_indices is None
+        else tuple(values.collateral_indices[i] for i in keep),
     )
 
 
@@ -1132,12 +1165,6 @@ class XVACalculator:
             raise TypeError("Supply XVACosts for the selected trades")
         if isinstance(own, Counterparty) and own.survival_curve is None:
             raise ValueError("Supply an explicit own default curve")
-        if costs is None and (
-            counterparty is None
-            or isinstance(counterparty, Counterparty)
-            and counterparty.survival_curve is None
-        ):
-            raise ValueError("Supply an explicit default curve or running costs")
 
         valuation = None
         active_sets = sets

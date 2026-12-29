@@ -172,8 +172,9 @@ shocks apply to the independent curve or spread before reconstructing children.
   independently. Exposure includes EE, NEE, EPE, ENE, effective EE, EEPE,
   discounted profiles and PFE. The implementation makes no regulatory
   compliance assumption.
-- A positive collateral balance is received. CSA terms are in collateral
-  currency. Use a calendar for business days, otherwise lags use calendar
+- A positive collateral balance is received. A single cash asset uses its
+  own currency for margin terms. Bonds and multi-asset agreements use the
+  reporting currency. Use a calendar for business days, otherwise lags use calendar
   days. The ledger tracks pending calls, settlement, remuneration, haircuts,
   rounding and independent amount. MPOR freezes the earlier settled balance
   and includes missed contractual flows through closeout.
@@ -205,7 +206,7 @@ costs = XVACosts(
 )
 result = XVACalculator.calculate(book, bank, own, simulation=paths, costs=costs)
 adjusted_pv = marks.sum() + result.total
-print(result.cva, result.dva, result.fva, result.mva, result.kva)
+print(result.cva, result.dva, result.fva, result.collva, result.mva, result.kva)
 
 # Price one derivative under its own CSA, with standalone balances.
 single_costs = XVACosts(
@@ -236,18 +237,27 @@ have a `ScenarioValuation`, reuse it to avoid repricing the contracts.
 | --- | --- |
 | FCA | Positive funding need times `borrowing_spread` |
 | FBA | Magnitude of negative funding need times `lending_spread` |
+| CollVA | Carry embedded in clean marks less the carry on settled collateral |
 | MVA | Posted segregated initial margin times `margin_spread` |
 | KVA | Outstanding capital times its net annual `cost_of_capital` |
 
 The signed funding adjustment is `fva = fba - fca`. Both MVA and KVA enter
-as charges, so `total = dva - cva + fva - mva - kva`. The `*_steps` arrays
+as charges, so `total = dva - cva + fva + collva - mva - kva`. The `*_steps` arrays
 give the discounted contribution of each interval. The model adds running
 costs to clean marks without feeding adjustments back into funding needs.
 
+- Set `CSA.eligible_collateral` to a tuple of `EligibleCollateral` cash terms
+  and/or `EligibleBondCollateral` securities to opt into CollVA. A CSA using
+  only `collateral_currency` and `collateral_index` leaves CollVA at zero.
+  Include the agreements in `SimulationGrid.from_portfolio` and supply
+  matching Q paths. The [worked example](../../../docs/recipes/simulation_xva.md#compare-cash-and-bond-collateral)
+  compares full substitution with choosing collateral only for new posts.
 - Funding starts from the clean MTM of each close-out netting set, or each
   trade in a gross set. Subtract settled reusable collateral received and add
   settled collateral posted, converted at path FX. With `CSA(reuse_received=False)`,
-  receipts cannot fund the position. Unsettled calls and the MPOR close-out
+  receipts cannot fund the position. A reusable received bond contributes
+  repo proceeds after the repo haircut. A posted bond requires financing
+  its entire purchase. Unsettled calls and the MPOR close-out
   freeze do not change the cash already available. Without a CSA, funding
   uses the clean MTM directly.
 - Supply annual decimal spreads over the reporting cash account. Choose

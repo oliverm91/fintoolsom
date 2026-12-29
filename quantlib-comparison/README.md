@@ -17,6 +17,7 @@ No modifica ningún archivo de `src/fintoolsom/`, `pyproject.toml` ni `uv.lock`.
 | [`curve_helpers.py`](curve_helpers.py) | Bootstrapping pareado SOFR, ICP (single y dual-curve CSA), USD\|ICP (FX + XCCY) y UF (CIP) |
 | [`derivative_helpers.py`](derivative_helpers.py) | Valorización pareada de forwards/NDFs, swaps OIS/XCCY, opciones FX, caps/floors, swaptions y SABR |
 | [`stochastic_helpers.py`](stochastic_helpers.py) | NS/NSS, modelos estocásticos analíticos (HW1F, G2++, Vasicek, CIR, Heston) y Monte Carlo / XVA |
+| [`funding_helpers.py`](funding_helpers.py) | Referencia independiente de llamadas de margen, garantías liquidadas e integración de FCA, FBA y FVA para el notebook 06 |
 | [`run_notebooks.py`](run_notebooks.py) | Ejecutor CLI para re-ejecutar todos o algunos notebooks con `nbclient` |
 
 ## Notebooks y Resumen de Resultados
@@ -28,7 +29,11 @@ No modifica ningún archivo de `src/fintoolsom/`, `pyproject.toml` ni `uv.lock`.
 | 03 | [`03_forwards_swaps_options.ipynb`](03_forwards_swaps_options.ipynb) | Forwards FX / NDFs (`USDCLP`, `UFCLP`), swaps OIS y XCCY (CSA ICP y SOFR), opciones FX Garman-Kohlhagen, Caps/Floors, Swaptions y sonrisa SABR | Forwards/OIS/XCCY/FX Opt/Swaptions `≤ 1e-12` rel., Caps `≤ 0.01 bps` nocional, SABR exacto en `β=1` y ATM |
 | 04 | [`04_nelson_siegel_svensson.ipynb`](04_nelson_siegel_svensson.ipynb) | Fórmula directa NS/NSS, ajuste a curvas cero reales (SOFR/ICP) y ajuste a 12 bonos cuponados (`duration_weighted=True/False`) | Fórmula `≤ 1e-11 bps`, ajuste curva cero NSS `0.007 bps`, ajuste 12 bonos `0.0000 bps` |
 | 05 | [`05_stochastic_models.ipynb`](05_stochastic_models.ipynb) | `HullWhite1F`, calibración a swaptions, `G2PlusPlus`, `Vasicek`, `CIR` y `HestonFX` | ZCB/caplets `≤ 2.3e-16`, swaptions HW/G2 `≤ 2.5e-5 bps`, Heston `≤ 7.4e-12` rel., calibración `Δa = 5e-5` |
-| 06 | [`06_montecarlo_valuation_scenarios.ipynb`](06_montecarlo_valuation_scenarios.ipynb) | Escenarios MC bajo $Q$ (HW1F, G2++, IR+FX correlacionado) y perfiles de exposición EE/EPE/PFE/NEE + CVA/DVA sobre swap SOFR 5Y | Martingalas `|z| < 1.6`, distribuciones y correlaciones equivalentes, EE/EPE/CVA dentro de ruido muestral MC (`~0.3%–2%`) |
+| 06 | [`06_montecarlo_valuation_scenarios.ipynb`](06_montecarlo_valuation_scenarios.ipynb) | Escenarios MC bajo $Q$ (HW1F, G2++, IR+FX correlacionado) y perfiles de exposición EE/EPE/PFE/NEE + CVA/DVA y FVA sobre swap SOFR 5Y, CollVA y CTD en un swap ICP 5Y | Martingalas `|z| < 1.6`, distribuciones y correlaciones equivalentes, EE/EPE/CVA dentro de ruido muestral MC (`~0.3%–2%`) |
+
+La sección 5 del notebook 06 compara el cambio de valor de un swap ICP bajo cinco acuerdos de colateral en efectivo. QuantLib descuenta el swap con curvas construidas por separado. La diferencia de CollVA determinista fue inferior a CLP 0,01 en cada caso. La prueba estocástica contrasta el descuento simulado con la curva limpia de SOFR y muestra el efecto de los umbrales y la sustitución sobre el XVA. Los apartados 5.4 y 5.5 verifican el precio forward de un bono con cupón intermedio frente a `ql.BondForward` y comparan la sustitución total con la entrega de bonos o efectivo solo para incrementos. El apartado 5.6 reconstruye la curva USD en tres trayectorias de Monte Carlo y comprueba el precio sucio del bono con QuantLib a los 360 días.
+
+La sección 6 compara FCA, FBA y FVA en USD para 12 escenarios del mismo swap SOFR. Incluye exposición sin CSA, frecuencia de llamadas, umbrales, MTA, condiciones asimétricas, desfase de liquidación, reutilización y haircuts de CSA y repo sobre un bono. Cada motor genera 4.000 trayectorias. La referencia usa precios y curvas de QuantLib con una implementación independiente del margen y la integración de costos. Con las mismas entradas se comprueba cada intervalo de FCA y FBA con tolerancia de USD `1e-8`. Con trayectorias independientes se contrasta cada diferencia con su error estándar.
 
 ## Convenciones Relevantes Documentadas
 

@@ -90,6 +90,13 @@ class SimulationGrid:
                 events.add(pub)
                 pub = next_cpi_publication_date(pub)
         for csa in agreements:
+            assets = getattr(csa, "eligible_collateral", ())
+            if getattr(csa, "substitution_mode", None) == "NONE":
+                assets = assets[:1]
+            for asset in assets:
+                if hasattr(asset, "position"):
+                    events.update(contract_dates(asset.position))
+                    events.add(asset.bond.start_date)
             for call, settle in csa.schedule(as_of, end):
                 events.update([call, settle])
             events.update(csa.shift(d, -csa.mpor_days) for d in report)

@@ -21,7 +21,8 @@ Start with a price you need to explain, a trade to hedge or a market to calibrat
 | What yield would a USD bond pay after hedging it into CLP? | [Hedge each payment and recover the z-spread](recipes/hedging.md#hedge-the-payments-of-a-five-year-bullet) |
 | Why can a floating note have a small DV01 and significant margin risk? | [Separate projection, discount and spread risk](recipes/hedging.md#invert-a-floating-rate-discount-margin) |
 | How do I calibrate a short-rate model and simulate correlated curves and FX? | [Calibrate and run a joint Monte Carlo simulation](recipes/simulation_xva.md) |
-| How much does a CSA reduce EPE, PFE and CVA/DVA/FVA/MVA/KVA? | [Compute exposure profiles and bilateral xVA](recipes/simulation_xva.md#compute-exposure-profiles-and-bilateral-xva) |
+| How does a CSA affect exposure, credit and funding costs? | [Compute exposure profiles and bilateral xVA](recipes/simulation_xva.md#compute-exposure-profiles-and-bilateral-xva) |
+| How do full substitution and top-ups affect FVA and CollVA? | [Compare cash and bond collateral](recipes/simulation_xva.md#compare-cash-and-bond-collateral) |
 
 ## Run a notebook
 

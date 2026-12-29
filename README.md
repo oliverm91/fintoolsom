@@ -32,7 +32,9 @@ financial methodology, a bilingual glossary and a searchable Python API.
 - [QuantLib comparison suite](quantlib-comparison/README.md): benchmarks
   `fintoolsom` against QuantLib from day counts and international bonds up to
   curves, derivatives, Nelson-Siegel-Svensson, stochastic models and Monte Carlo
-  exposure/XVA scenarios.
+  exposure/XVA scenarios. [Notebook 06](quantlib-comparison/06_montecarlo_valuation_scenarios.ipynb)
+  checks bond forwards and prices, then compares funding costs and benefits
+  across 12 CSA scenarios using an independent calculation on QuantLib paths.
 
 ## Packages
 
@@ -46,7 +48,7 @@ financial methodology, a bilingual glossary and a searchable Python API.
 | [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
 | [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX, inflation and SABR |
 | [`calibration`, `risk_factors`, `simulation`](src/fintoolsom/calibration/README.md) | Historical, market and hybrid fits, derived curves and joint market scenarios |
-| [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Scenario valuation, bond spreads and defaults, netting, collateral, [CVA, DVA, FVA, MVA and KVA](src/fintoolsom/portfolio/README.md#funding-margin-and-capital), VaR, ES and stress scenarios |
+| [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Scenario valuation, bond spreads and defaults, netting, collateral, [CVA, DVA, FVA, CollVA, MVA and KVA](src/fintoolsom/portfolio/README.md#funding-margin-and-capital), VaR, ES and stress scenarios |
 
 ## Quick start
 
@@ -194,7 +196,11 @@ builds ICP, SOFR and USD curves from a full set of real 2026-06-29 quotes.
 ## Design notes
 
 - **Curves.** One curve class, `PillarCurve`; its `Market.curves` key (`Index` or `Currency`) says what it projects or discounts.
-- **CSA collateral.** Swaps carry their CSA index, applied when discounting (`get_dfs(..., collateral=)`).
+- **CSA collateral.** A swap's collateral index determines clean discounting.
+  Use `CSA.eligible_collateral` to measure incremental CollVA when a party can
+  deliver cash or bonds. The [Monte Carlo example](docs/recipes/simulation_xva.md#compare-cash-and-bond-collateral)
+  compares full substitution and new postings with thresholds, minimum
+  transfers and separate CSA and repo haircuts.
 
 ## Install
 

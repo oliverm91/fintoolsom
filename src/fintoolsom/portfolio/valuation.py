@@ -73,6 +73,9 @@ class ScenarioValuation:
     cash: np.ndarray
     discounts: np.ndarray
     cash_discounts: np.ndarray | None = None
+    # One clean discounting reference per ungrouped trade. None as a field
+    # means unknown, while a None entry is the market funding basis.
+    collateral_indices: tuple | None = None
 
     def __post_init__(self):
         if self.cash_discounts is None:
@@ -86,6 +89,10 @@ class ScenarioValuation:
             or len(self.dates) != len(self.mtm)
             or len(self.ids) != self.mtm.shape[2]
             or len(set(self.ids)) != len(self.ids)
+            or (
+                self.collateral_indices is not None
+                and len(self.collateral_indices) != len(self.ids)
+            )
             or self.measure not in ("P", "Q")
         ):
             raise ValueError("Inconsistent valuation axes or measure")
@@ -136,6 +143,9 @@ class ScenarioValuation:
             wealth_sum / df,
             self.discounts[rows],
             df,
+            None
+            if self.collateral_indices is None
+            else tuple(self.collateral_indices[c] for c in columns),
         )
 
     def values(self, ids):
@@ -1013,5 +1023,19 @@ def valuate_scenarios(
         for i, d in enumerate(sim.dates, 1):
             pricing_df[i] = sim.discounts[funding][d] * sim.cash_fx[pair][d] / spot0
     return ScenarioValuation(
-        dates, ids, currency, sim.measure, mtm, flows, cash, pricing_df, df
+        dates,
+        ids,
+        currency,
+        sim.measure,
+        mtm,
+        flows,
+        cash,
+        pricing_df,
+        df,
+        None
+        if groups is not None
+        else tuple(
+            getattr(getattr(p, "instrument", None), "collateral_index", None)
+            for p in portfolio.positions
+        ),
     )

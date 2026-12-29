@@ -8,6 +8,21 @@ Exposure, xVA and risk
 Collateral and CSA
 ------------------
 
+.. autoclass:: EligibleCollateral
+   :members:
+
+.. autoclass:: EligibleBondCollateral
+   :members:
+
+.. autoclass:: BondCollateralMethod
+   :members:
+
+.. autofunction:: bond_forward_price
+
+.. autofunction:: static_collva
+
+.. autofunction:: ctd_discount_curve
+
 .. autoclass:: CSA
    :members:
 

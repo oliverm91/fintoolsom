@@ -1291,8 +1291,15 @@ def compare_swap_exposure_and_xva(
     cpty_hazard: float = 0.020,
     own_hazard: float = 0.008,
     recovery: float = 0.40,
+    fva_cases: dict | None = None,
+    borrowing_spread: float = 0.012,
+    lending_spread: float = 0.004,
 ) -> dict[str, object]:
-    """Compare EE(t), PFE(95%), ENE(t), and unilateral/bilateral CVA & DVA on a 5Y par SOFR OIS."""
+    """Compare SOFR OIS exposures and credit adjustments, optionally funding by CSA.
+
+    FVA uses a common grid with all margin events and marks at most ten days apart.
+    Omitting fva_cases preserves the original quarterly exposure benchmark.
+    """
     from fintoolsom.credit import SurvivalCurve
     from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
     from fintoolsom.derivatives import Calculator
@@ -1355,14 +1362,22 @@ def compare_swap_exposure_and_xva(
         *(c.payment_date for c in pay_leg.coupons),
     }
     q_dates = {as_of + relativedelta(months=3 * q) for q in range(1, 21)}
+    pf = Portfolio([Position(ft_swap, trade_id="SOFR_5Y")])
     grid_dates = sorted(d for d in (event_dates | q_dates) if as_of < d <= mat)
+    if fva_cases:
+        from fintoolsom.simulation import SimulationGrid
+
+        reports = set(grid_dates)
+        reports.update(as_of + timedelta(days=i) for i in range(10, (mat - as_of).days, 10))
+        grid_dates = list(SimulationGrid.from_portfolio(
+            pf, as_of, reports, agreements=[c for c in fva_cases.values() if c is not None]
+        ))
     all_dates = [as_of, *grid_dates]
     grid_times = np.array([(d - as_of).days / 365.0 for d in all_dates], dtype=float)
 
     # 1. fintoolsom simulation + ScenarioValuation + Exposure + XVA
     spec = ModelSet().add_curve(SOFR, HullWhite1F(a=a, sigma=sigma))
     sim = MarketSimulator(spec).simulate(usd_mkt, grid_dates, n_paths, measure="Q", seed=seed)
-    pf = Portfolio([Position(ft_swap, trade_id="SOFR_5Y")])
     val = pf.valuate_scenarios(sim, currency=Currency.USD)
 
     cpty_surv = SurvivalCurve.from_flat_hazard(
@@ -1478,6 +1493,95 @@ def compare_swap_exposure_and_xva(
     xva_df["diff_usd"] = xva_df["fintoolsom"] - xva_df["quantlib"]
     xva_df["rel_diff_pct"] = (xva_df["diff_usd"] / xva_df["quantlib"].abs()) * 100.0
 
-    return {"profile": profile_df, "xva": xva_df, "par_rate_pct": par_rate * 100.0}
+    result = {"profile": profile_df, "xva": xva_df, "par_rate_pct": par_rate * 100.0}
+    if fva_cases:
+        from funding_helpers import compare_fva
+
+        result["fva"] = compare_fva(
+            val, sim, fva_cases, ql_mtm, ql_df, ql_hw, ql_r,
+            cpty_surv, own_surv, borrowing_spread, lending_spread,
+        )
+    return result
 
 
+def collateral_swap_pair(snap, *, notional=5_000_000_000.0, fixed_rate=0.058):
+    """Receive fixed on a 5Y ICP OIS with USD collateral, identical schedules."""
+    from fintoolsom.dates import ModifiedFollowingConvention, Term, TermUnit
+    from fintoolsom.derivatives.swaps import Swap, fixed_leg, overnight_leg
+    from fintoolsom.market import Currency
+    from market_snapshot import ICP, SOFR
+
+    qc.set_eval_date(snap.as_of)
+    adj = ModifiedFollowingConvention(ICP.calendar)
+    start = ICP.calendar.add_business_days(snap.as_of, 2)
+    common = dict(
+        notional=notional,
+        start_date=start,
+        term=Term(5, TermUnit.Y, adj),
+        frequency="SEMIANNUAL",
+        adj_convention=adj,
+    )
+    fixed = fixed_leg(
+        **common, rate=Rate(ICP.rate_convention, fixed_rate), currency=Currency.CLP
+    )
+    floating = overnight_leg(**common, index=ICP, spread=Rate(ICP.rate_convention, 0.0))
+    swap = Swap(receive_leg=fixed, pay_leg=floating, collateral_index=SOFR)
+    calendar = qc.to_ql_calendar("CL")
+    dates = [start, *fixed.end_dates]
+    handle = qc.ft_curve_to_ql_discount_curve(
+        snap.market.get_index_curve(ICP), dates=dates
+    )
+    index = ql.OvernightIndex(
+        "ICP", 0, ql.CLPCurrency(), calendar, ql.Actual360(), handle
+    )
+    schedule = ql.Schedule(
+        [qc.to_ql_date(d) for d in dates], calendar, ql.ModifiedFollowing
+    )
+    benchmark = ql.OvernightIndexedSwap(
+        ql.Swap.Receiver,
+        notional,
+        schedule,
+        fixed_rate,
+        ql.Actual360(),
+        index,
+        0.0,
+        0,
+        ql.ModifiedFollowing,
+        calendar,
+        True,
+    )
+    return swap, benchmark
+
+
+def ql_cash_collateral_pv(snap, benchmark, dates, assets):
+    """Construct the deterministic best interval DFs from the three input curves.
+
+    QuantLib discounts the OIS. No fintoolsom CTD or pricing result is used.
+    """
+    from market_snapshot import ICP
+
+    grid = [snap.as_of, *dates]
+    dt = np.diff([d.toordinal() for d in grid]) / 365
+    domestic = snap.market.get_index_curve(ICP).get_dfs(grid)
+    factors = []
+    for asset in assets:
+        remuneration = snap.market.get_index_curve(asset.remuneration_index).get_dfs(
+            grid
+        )
+        funding = snap.market.get_discount_curve(asset.currency).get_dfs(grid)
+        earned = (
+            remuneration[1:]
+            / remuneration[:-1]
+            * np.exp(-dt * asset.remuneration_spread)
+        )
+        if asset.remuneration_floor is not None:
+            earned = np.minimum(earned, np.exp(-dt * asset.remuneration_floor))
+        factors.append(earned * funding[:-1] / funding[1:])
+    dfs = domestic * np.r_[1.0, np.cumprod(np.min(factors, axis=0))]
+    curve = ql.DiscountCurve(
+        [qc.to_ql_date(d) for d in grid], dfs.tolist(), ql.Actual365Fixed()
+    )
+    benchmark.setPricingEngine(
+        ql.DiscountingSwapEngine(ql.YieldTermStructureHandle(curve))
+    )
+    return benchmark.NPV()
