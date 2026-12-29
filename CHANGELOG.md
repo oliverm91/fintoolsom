@@ -1,3 +1,26 @@
+## Unreleased
+
+### Added
+
+- **Stochastic models & risk factors.** Added `OrnsteinUhlenbeck`, `SquareRoot`, `GBM`, `PiecewiseVol`, `Vasicek`, `CIR`, `CIRPlusPlus`, `HullWhite1F`, `G2PlusPlus`, `GaussianSpreadModel`, `InflationModel`, `MertonJumpDiffusion`, `HestonFX`, `SABRModel` (Obloj 2008), and Bachelier / Shifted Black pricing, greeks and implied-vol helpers in `fintoolsom.models`. Added `AdditiveSpread` and `InflationSpread` in `fintoolsom.risk_factors` for derived spread curves.
+- **Rate options & volatility surfaces.** Added `Caplet`, `Floorlet`, `CapFloorOption`, `Cap`, `Floor`, `Collar`, `Swaption`, `SwaptionSettlement` and builders (`cap`, `floor`, `collar`) in `fintoolsom.derivatives`, with valuation, greeks (`RateOptionGreeks`) and implied vols on `Calculator`. Added `CapFloorVolQuote`, `SwaptionVolQuote`, `strip_caplet_vols`, `CapFloorVolSurface` and `SwaptionVolCube` in `fintoolsom.market` (stored via `Market.set_cap_floor_vol_surface` / `set_swaption_vol_cube`).
+- **Market histories, named curves & deterministic carry.** Added point-in-time `MarketHistory`, `MarketHistoryView` (`as_of`), `CurveHistory` (including `PCAResult`), `DiscountCurveKey`, `QuoteHistory` and `VolatilitySurfaceHistory`, plus `Market(t, history=...)`. Added `CurveKey(name, currency)` for named spread curves, `Market.age(u)` for deterministic carry of curves, fixings, FX, UF and volatility surfaces, and `OvernightRateHistory.set_realised_discounts`.
+- **Calibration.** Added `fintoolsom.calibration` with `HistoricalCalibrator` (`ols`, `mle`, `covariance`, `kalman`, `realized`), `MarketCalibrator`, `HybridCalibrator`, `estimate_correlation`, `fx_total_log_variance`, `CalibrationResult` and option calibration targets (`BondOption`, `CapFloor`, `Swaption`, `FXOption`).
+- **Joint market simulation.** Added `fintoolsom.simulation` with `ModelSet` (linked rate, derived spread, FX and inflation drivers plus physical `P` drift overrides via `set_physical` and `set_physical_fx`), `SimulationGrid` (`from_portfolio`), `MarketSimulator` (`simulate`, `simulate_blocks`) and `Simulation` (`get_market`, `rebootstrap`, and FX surface policies `forward_variance`, `sticky_delta`, `sticky_strike`, `model`).
+- **Portfolio valuation.** Added `fintoolsom.portfolio` with `Position`, `BondPosition` (named spread curves, residual Z-spreads and explicit default simulation), `Portfolio`, `ScenarioValuation` and `valuate_scenarios`, and extended `Calculator.valuate` to `Position` and `BondPosition`.
+- **Credit & risk / xVA.** Added `fintoolsom.credit` (`SurvivalCurve`, `proxy_curve`, `survival_curve_from_z_spread`, `survival_curve_from_bonds`, `DefaultScenarios`, `wrong_way_risk`, `RatingScale`, `CreditRating`, `TransitionMatrix`, and simplified spot `CDS` pricing/bootstrapping with `cds_cs01`) and `fintoolsom.risk` (`CSA`, `CollateralAgreement`, `CollateralLedger`, `CollateralSimulator`, `Counterparty`, `NettingSet`, `ExposureProfile`, `ExposureCalculator`, `TailRisk`, `tail_risk`, `portfolio_risk`, `StressScenario`, `stress_test`, `XVACosts`, `XVAResult`, `XVACalculator` covering CVA, DVA, BCVA, FCA, FBA, FVA, MVA and KVA, and pluggable `InstrumentCapitalModel`, `CounterpartyCapitalModel` and `PortfolioCapitalModel` hooks).
+
+### Performance
+
+- **Calibration & simulation.** Added scalar fast-paths (`math.expm1`), symmetric variance evaluation, precomputed shift integrals and root caching in Gaussian processes, plus cached Gauss-Hermite nodes and a vectorized log-space Newton-Raphson solver in `Swaption` calibration.
+- **Scenario valuation & memory.** Added vectorized option scenario pricers (`Option`, `Caplet`/`Cap`/`Floor`/`Collar`, `Swaption`) and pre-compiled swap kernels (BLAS `gemv`, O(1) OIS telescoping and matured-trade skipping) in `valuate_scenarios`, vectorized `SABRModel` and rate volatility surface evaluation, eliminated unnecessary 3D array copies in `ExposureCalculator` and `ScenarioValuation.select`, restricted `UFPaths.offsets` to requested dates, and added optional `n_workers` parallelism to `MarketSimulator.simulate_blocks`.
+
+### Docs
+
+- Added the `quantlib-comparison/` cross-validation suite (6 notebooks benchmarking `fintoolsom` against QuantLib from day counts and international bonds through curves, derivatives, SABR, Nelson-Siegel-Svensson, stochastic models and Monte Carlo exposure/XVA).
+- Added portfolio valuation and xVA workflows in `dev_data/` (`portfolio_valuation.ipynb`, `xva_portfolio.ipynb`, `portfolio_widgets.py`, `bloomberg.py`) backed by the synthetic `dev_data/data-fake.csv` and `dev_data/uf_spot.csv` datasets, and added `ipywidgets>=8.1,<9` to the `docs` dependency group.
+- Added package guides `src/fintoolsom/calibration/README.md` and `src/fintoolsom/portfolio/README.md`, and updated `README.md`, `src/fintoolsom/market/README.md` and `src/fintoolsom/models/README.md`.
+
 ## v5.0.1 (2026-12-23)
 
 ### Docs

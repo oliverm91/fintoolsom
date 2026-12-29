@@ -8,7 +8,9 @@
 
 Financial calculations in pure Python, specialised in the Chilean market (ICP, UF,
 CLP/USD cross-currency): dates and calendars, rates and curves, curve
-bootstrapping, CSA-aware derivatives valuation, Chilean and international bonds. Meant for personal use.
+bootstrapping, CSA-aware derivatives and rate options valuation, Chilean and
+international bonds, stochastic models, calibration, Monte Carlo simulation and
+portfolio/xVA risk. Meant for personal use.
 
 ## Documentation
 
@@ -18,27 +20,19 @@ and explore [20 runnable examples](docs/cookbook.md), including the
 [USD-to-CLP bond hedge](docs/recipes/hedging.md). The site also includes
 financial methodology, a bilingual glossary and a searchable Python API.
 
-### Market data for portfolio valuation and QuantLib comparisons
+### Notebooks
 
-The repository includes `dev_data/data-fake.csv` (not gitignored), a slightly
-perturbed synthetic version of the historical market closes that keeps
-**USDCLP, UF (`dev_data/uf_spot.csv`) and ICP (`CLICP`) unchanged** and
-preserves approximate cross-asset correlations, avoiding redistribution of
-proprietary Bloomberg data. The notebooks in `dev_data/` and
-[`quantlib-comparison/`](quantlib-comparison/README.md) read
-`dev_data/data-fake.csv` out of the box. If you have access to Bloomberg, you
-can download real closes to `dev_data/data.csv` (gitignored, along with
-`dev_data/data.parquet`) following the
-[market data guide](dev_data/README.md#cierres-de-bloomberg).
-
-The [xVA notebook](dev_data/xva_portfolio.ipynb) calibrates the models, prices
-500 derivatives and computes CVA, DVA, FVA, MVA and KVA across ten clients.
-It also compares one swap on its own and as part of a netting set.
-
-The [QuantLib comparison suite](quantlib-comparison/README.md) benchmarks
-`fintoolsom` against QuantLib from day counts and international bonds up to
-curves, derivatives, Nelson-Siegel-Svensson, stochastic models and Monte Carlo
-exposure/XVA scenarios.
+- [Portfolio valuation notebook](dev_data/portfolio_valuation.ipynb):
+  deterministic carry (`Market.age`), calibration, Monte Carlo simulation and
+  interactive valuation/risk panels for a 380-trade portfolio (see
+  [`dev_data/README.md`](dev_data/README.md) for setup and data notes).
+- [xVA notebook](dev_data/xva_portfolio.ipynb): calibrates the models, prices
+  500 derivatives and computes CVA, DVA, FVA, MVA and KVA across ten clients,
+  including a standalone vs. netting-set swap comparison.
+- [QuantLib comparison suite](quantlib-comparison/README.md): benchmarks
+  `fintoolsom` against QuantLib from day counts and international bonds up to
+  curves, derivatives, Nelson-Siegel-Svensson, stochastic models and Monte Carlo
+  exposure/XVA scenarios.
 
 ## Packages
 
@@ -46,11 +40,11 @@ exposure/XVA scenarios.
 |---|---|
 | [`dates`](src/fintoolsom/dates/README.md) | Calendars, holiday rules, business-day adjustments, day counts, tenors, schedules |
 | [`rates`](src/fintoolsom/rates/README.md) | `Rate` and conventions; `PillarCurve` (forwards between dates), whose `Market` key gives its role |
-| [`market`](src/fintoolsom/market/README.md) | Currencies, FX, indexes and fixings, the UF, quotes, volatility surfaces, `Market` |
+| [`market`](src/fintoolsom/market/README.md) | Currencies, FX, indexes and fixings, the UF, quotes, FX and rate volatility surfaces, `Market`, point-in-time histories and deterministic carry |
 | [`curve_builder`](src/fintoolsom/curve_builder/README.md) | `build_curves`: bootstraps every index and discount curve from quotes |
-| [`derivatives`](src/fintoolsom/derivatives/README.md) | FX forwards and NDFs, swaps (IRS, OIS, basis, cross-currency, UF), FX options; `Calculator` |
+| [`derivatives`](src/fintoolsom/derivatives/README.md) | FX forwards and NDFs, swaps (IRS, OIS, basis, cross-currency, UF), FX options, rate options (caps/floors, collars, swaptions); `Calculator` |
 | [`fixedIncome`](src/fintoolsom/fixedIncome/README.md) | Bonds (`CLBond`, `InternationalBond`), deposits, `get_irr` |
-| [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX and inflation |
+| [`models`](src/fintoolsom/models/README.md) | Nelson-Siegel-Svensson, short rates, FX, inflation and SABR |
 | [`calibration`, `risk_factors`, `simulation`](src/fintoolsom/calibration/README.md) | Historical, market and hybrid fits, derived curves and joint market scenarios |
 | [`portfolio`, `credit`, `risk`](src/fintoolsom/portfolio/README.md) | Scenario valuation, bond spreads and defaults, netting, collateral, [CVA, DVA, FVA, MVA and KVA](src/fintoolsom/portfolio/README.md#funding-margin-and-capital), VaR, ES and stress scenarios |
 
